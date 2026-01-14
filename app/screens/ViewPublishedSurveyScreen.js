@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   StyleSheet,
   View,
@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons, MaterialCommunityIcons, FontAwesome } from '@expo/vector-icons';
 import { supabase } from '../../supabaseClient';
 
+// ==================== HELPER FUNCTIONS ====================
 const parseQuestionList = (rawQuestions) => {
   if (!rawQuestions && rawQuestions !== 0) {
     return [];
@@ -121,6 +122,181 @@ const hydrateResponsesFromAnswers = (answerList = [], questionList = []) => {
   return hydrated;
 };
 
+// ==================== VALIDATION FUNCTIONS ====================
+const validateTime = (surveyData, startTime) => {
+  const timeTakenSeconds = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+  
+  if (surveyData?.quality_validation_enabled === false) {
+    return { passed: true, timeTaken: timeTakenSeconds, reason: '' };
+  }
+  
+  const estimatedTime = surveyData?.estimated_completion_time || 300;
+  const minTime = surveyData?.min_time_threshold || Math.max(60, estimatedTime - 240);
+  const maxTime = surveyData?.max_time_threshold || estimatedTime + 240;
+  
+  console.log('⏰ Time Validation:', {
+    timeTaken: timeTakenSeconds,
+    minTime,
+    maxTime,
+    estimatedTime
+  });
+  
+  const passed = timeTakenSeconds >= minTime && timeTakenSeconds <= maxTime;
+  
+  let reason = '';
+  if (!passed) {
+    const expectedMin = Math.floor(minTime / 60);
+    const expectedMax = Math.ceil(maxTime / 60);
+    const actual = Math.ceil(timeTakenSeconds / 60);
+    reason = `Response time (${actual} min) outside acceptable range (${expectedMin}-${expectedMax} min).`;
+  }
+  
+  return { passed, timeTaken: timeTakenSeconds, reason };
+};
+
+const validateAttentionCheck = (attentionCheckInfo, responses) => {
+  if (!attentionCheckInfo) {
+    return { passed: true, mismatches: 0, details: [] };
+  }
+
+  console.log('🎯 Attention Check Validation:', attentionCheckInfo);
+
+  const originalAnswer = responses[attentionCheckInfo.originalQuestionId];
+  const attentionCheckAnswer = responses[attentionCheckInfo.attentionCheckQuestionId];
+
+  if (originalAnswer === undefined || attentionCheckAnswer === undefined) {
+    console.log('❌ Attention check: Missing answers');
+    return { 
+      passed: false, 
+      mismatches: 1, 
+      details: [{
+        originalQuestion: attentionCheckInfo.originalQuestionText,
+        originalAnswer: originalAnswer,
+        attentionCheckAnswer: attentionCheckAnswer,
+        mismatch: true
+      }]
+    };
+  }
+
+  let passed = false;
+  
+  if (Array.isArray(originalAnswer) && Array.isArray(attentionCheckAnswer)) {
+    const originalSorted = [...originalAnswer].sort();
+    const checkSorted = [...attentionCheckAnswer].sort();
+    passed = JSON.stringify(originalSorted) === JSON.stringify(checkSorted);
+  } else {
+    // Normalize for comparison
+    const normalize = (value) => {
+      if (typeof value === 'string') return value.trim().toLowerCase();
+      return value;
+    };
+    
+    passed = normalize(originalAnswer) === normalize(attentionCheckAnswer);
+  }
+  
+  console.log(`🎯 Attention check ${passed ? 'PASSED' : 'FAILED'}`);
+  
+  return { 
+    passed, 
+    mismatches: passed ? 0 : 1, 
+    details: [{
+      originalQuestion: attentionCheckInfo.originalQuestionText,
+      originalAnswer: originalAnswer,
+      attentionCheckAnswer: attentionCheckAnswer,
+      mismatch: !passed
+    }]
+  };
+};
+
+const validateDuplicateQuestions = (questions, responses) => {
+  console.log('🔁 Starting duplicate question validation');
+  
+  // Find all duplicate questions
+  const duplicateQuestions = questions.filter(q => q.isDuplicate);
+  
+  if (duplicateQuestions.length === 0) {
+    console.log('✅ No duplicate questions found');
+    return { passed: true, mismatches: 0, details: [] };
+  }
+  
+  console.log(`Found ${duplicateQuestions.length} duplicate questions`);
+  
+  const mismatches = [];
+  
+  duplicateQuestions.forEach(dupQuestion => {
+    const originalQuestion = questions.find(q => 
+      String(q.id) === String(dupQuestion.originalQuestionId)
+    );
+    
+    if (!originalQuestion) {
+      console.warn(`Original question not found for duplicate: ${dupQuestion.id}`);
+      return;
+    }
+    
+    const originalKey = getQuestionKey(originalQuestion);
+    const duplicateKey = getQuestionKey(dupQuestion);
+    
+    const originalAnswer = responses[originalKey];
+    const duplicateAnswer = responses[duplicateKey];
+    
+    console.log(`Checking duplicate:`, {
+      originalId: originalQuestion.id,
+      duplicateId: dupQuestion.id,
+      originalAnswer,
+      duplicateAnswer
+    });
+    
+    if (originalAnswer === undefined || duplicateAnswer === undefined) {
+      console.log('❌ Missing answer for duplicate question');
+      mismatches.push({
+        originalQuestionId: originalQuestion.id,
+        duplicateQuestionId: dupQuestion.id,
+        originalQuestionText: originalQuestion.questionText,
+        duplicateQuestionText: dupQuestion.questionText,
+        originalAnswer,
+        duplicateAnswer,
+        reason: 'Missing answer'
+      });
+    } else {
+      // Normalize answers for comparison
+      const normalize = (answer) => {
+        if (Array.isArray(answer)) {
+          return answer.map(a => a.trim().toLowerCase()).sort().join('|');
+        }
+        if (typeof answer === 'string') {
+          return answer.trim().toLowerCase();
+        }
+        return answer;
+      };
+      
+      const normalizedOriginal = normalize(originalAnswer);
+      const normalizedDuplicate = normalize(duplicateAnswer);
+      
+      if (normalizedOriginal !== normalizedDuplicate) {
+        console.log('❌ Duplicate question mismatch');
+        mismatches.push({
+          originalQuestionId: originalQuestion.id,
+          duplicateQuestionId: dupQuestion.id,
+          originalQuestionText: originalQuestion.questionText,
+          duplicateQuestionText: dupQuestion.questionText,
+          originalAnswer: originalAnswer,
+          duplicateAnswer: duplicateAnswer,
+          reason: 'Answers do not match'
+        });
+      }
+    }
+  });
+  
+  console.log(`✅ Duplicate validation: ${mismatches.length} mismatches found`);
+  
+  return {
+    passed: mismatches.length === 0,
+    mismatches: mismatches.length,
+    details: mismatches
+  };
+};
+
+// ==================== MAIN COMPONENT ====================
 const ViewPublishedSurveyScreen = ({ navigation, route }) => {
   const incomingSurvey = route.params?.survey || {};
   const surveyIdFromParams = route.params?.surveyId || incomingSurvey?.id;
@@ -134,49 +310,17 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [isLoadingSurvey, setIsLoadingSurvey] = useState(false);
   const [hasLoadError, setHasLoadError] = useState(false);
+  
+  const [attentionCheckInfo, setAttentionCheckInfo] = useState(null);
+  const [duplicateQuestionIds, setDuplicateQuestionIds] = useState([]);
   const fillStartRef = useRef(Date.now());
 
   const formHeading = surveyData?.title || surveyData?.formHeading || 'Untitled Survey';
   const formDescription = surveyData?.description || surveyData?.formDescription || 'No description provided';
 
+  // ==================== FETCH SURVEY DETAILS ====================
   useEffect(() => {
-    if (route.params?.survey) {
-      const updatedSurvey = route.params?.survey;
-      setSurveyData(updatedSurvey);
-      setQuestions(parseQuestionList(updatedSurvey?.questions));
-    }
-  }, [route.params?.survey]);
-
-  useEffect(() => {
-    setResponses(buildInitialResponses(questions));
-    setActiveDropdown(null);
-    fillStartRef.current = Date.now();
-  }, [questions]);
-  useEffect(() => {
-    if (!readonlyResponses || !questions.length) {
-      return;
-    }
-    const hydrated = hydrateResponsesFromAnswers(readonlyResponses, questions);
-    if (Object.keys(hydrated).length > 0) {
-      setResponses(prev => ({ ...prev, ...hydrated }));
-    }
-  }, [readonlyResponses, questions]);
-
-
-  useEffect(() => {
-    if (!isFillMode) {
-      setActiveDropdown(null);
-    }
-  }, [isFillMode]);
-
-  useEffect(() => {
-    if (!isFillMode) {
-      return;
-    }
-    if (questions.length > 0) {
-      return;
-    }
-    if (!surveyIdFromParams) {
+    if (!isFillMode || questions.length > 0 || !surveyIdFromParams) {
       return;
     }
 
@@ -186,25 +330,123 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
       try {
         setIsLoadingSurvey(true);
         setHasLoadError(false);
+        
+        console.log('📥 Fetching survey details for ID:', surveyIdFromParams);
+        
         const { data, error } = await supabase
           .from('surveys')
           .select('*')
           .eq('id', surveyIdFromParams)
           .single();
 
-        if (error) {
-          throw error;
-        }
+        if (error) throw error;
+        if (!isMounted) return;
 
-        if (!isMounted) {
-          return;
-        }
+        if (data) {
+          console.log('✅ Survey fetched:', {
+            title: data.title,
+            attention_enabled: data.attention_check_enabled,
+            attention_info: data.attention_check_info,
+            duplicate_enabled: data.duplicate_questions_enabled,
+            duplicate_ids: data.duplicate_question_ids,
+            quality_enabled: data.quality_validation_enabled
+          });
 
-        const parsedQuestions = parseQuestionList(data?.questions);
-        setSurveyData(prev => ({ ...prev, ...data, questions: parsedQuestions }));
-        setQuestions(parsedQuestions);
+          // Parse questions
+          let parsedQuestions = parseQuestionList(data.questions);
+          
+          // Load attention check info (HIDDEN FROM USER)
+          if (data.attention_check_info) {
+            setAttentionCheckInfo(data.attention_check_info);
+          }
+          
+          // Load duplicate question IDs
+          if (data.duplicate_question_ids) {
+            setDuplicateQuestionIds(data.duplicate_question_ids);
+            
+            // Mark duplicate questions but KEEP THEM HIDDEN
+            parsedQuestions = parsedQuestions.map(q => {
+              const duplicateInfo = data.duplicate_question_ids.find(
+                dup => String(dup.duplicateQuestionId) === String(q.id)
+              );
+              if (duplicateInfo) {
+                return {
+                  ...q,
+                  isDuplicate: true,
+                  isHiddenFromUser: true, // MARK AS HIDDEN FROM USER
+                  originalQuestionId: duplicateInfo.originalQuestionId,
+                  originalQuestionText: duplicateInfo.originalQuestionText
+                };
+              }
+              return q;
+            });
+          }
+          
+          // Mark attention check questions but KEEP THEM HIDDEN
+          if (data.attention_check_info) {
+            parsedQuestions = parsedQuestions.map(q => {
+              if (String(q.id) === String(data.attention_check_info.attentionCheckQuestionId)) {
+                return {
+                  ...q,
+                  isAttentionCheck: true,
+                  isHiddenFromUser: true, // MARK AS HIDDEN FROM USER
+                  originalQuestionId: data.attention_check_info.originalQuestionId,
+                  originalQuestionText: data.attention_check_info.originalQuestionText
+                };
+              }
+              return q;
+            });
+          }
+
+          // REORDER QUESTIONS: Add spacing between duplicates
+          const reorderedQuestions = [];
+          const processedDuplicates = new Set();
+          
+          parsedQuestions.forEach((question, index) => {
+            reorderedQuestions.push(question);
+            
+            // If this is a duplicate question, add some regular questions after it
+            if (question.isDuplicate && !processedDuplicates.has(question.id)) {
+              // Add 2-3 regular questions after duplicate
+              const questionsAfter = parsedQuestions.slice(index + 1);
+              const regularQuestions = questionsAfter.filter(q => !q.isDuplicate && !q.isAttentionCheck);
+              
+              if (regularQuestions.length > 0) {
+                const questionsToAdd = Math.min(2, regularQuestions.length);
+                for (let i = 0; i < questionsToAdd; i++) {
+                  const nextQuestion = regularQuestions[i];
+                  if (nextQuestion && !reorderedQuestions.includes(nextQuestion)) {
+                    reorderedQuestions.push(nextQuestion);
+                  }
+                }
+              }
+              
+              processedDuplicates.add(question.id);
+            }
+          });
+
+          // Remove duplicates from reordered array to avoid duplicates
+          const uniqueQuestions = [];
+          const seenIds = new Set();
+          
+          reorderedQuestions.forEach(q => {
+            if (!seenIds.has(q.id)) {
+              uniqueQuestions.push(q);
+              seenIds.add(q.id);
+            }
+          });
+
+          setSurveyData(data);
+          setQuestions(uniqueQuestions);
+          
+          console.log('📊 Questions loaded (with spacing):', {
+            total: uniqueQuestions.length,
+            duplicates: uniqueQuestions.filter(q => q.isDuplicate).length,
+            attentionChecks: uniqueQuestions.filter(q => q.isAttentionCheck).length
+          });
+        }
       } catch (error) {
-        console.error('Error loading survey details:', error);
+        console.error('❌ Error loading survey:', error);
         if (isMounted) {
           setHasLoadError(true);
           Alert.alert('Unable to load survey', error.message || 'Please try again later.');
@@ -221,59 +463,69 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
     return () => {
       isMounted = false;
     };
-  }, [isFillMode, surveyIdFromParams, questions.length]);
+  }, [isFillMode, surveyIdFromParams]);
 
-  const handleSingleSelect = (key, value) => {
-    if (!isFillMode) {
-      return;
-    }
-    setResponses(prev => ({
-      ...prev,
-      [key]: value,
-    }));
-  };
+  // ==================== RESPONSE HANDLERS ====================
+  useEffect(() => {
+    setResponses(buildInitialResponses(questions));
+    setActiveDropdown(null);
+    fillStartRef.current = Date.now();
+  }, [questions]);
 
-  const handleCheckboxToggle = (key, option) => {
-    if (!isFillMode) {
-      return;
+  useEffect(() => {
+    if (!readonlyResponses || !questions.length) return;
+    const hydrated = hydrateResponsesFromAnswers(readonlyResponses, questions);
+    if (Object.keys(hydrated).length > 0) {
+      setResponses(prev => ({ ...prev, ...hydrated }));
     }
+  }, [readonlyResponses, questions]);
+
+  useEffect(() => {
+    if (!isFillMode) {
+      setActiveDropdown(null);
+    }
+  }, [isFillMode]);
+
+  const handleSingleSelect = useCallback((key, value) => {
+    if (!isFillMode) return;
+    setResponses(prev => ({ ...prev, [key]: value }));
+  }, [isFillMode]);
+
+  const handleCheckboxToggle = useCallback((key, option) => {
+    if (!isFillMode) return;
     setResponses(prev => {
       const current = Array.isArray(prev[key]) ? prev[key] : [];
       const exists = current.includes(option);
-      const updated = exists ? current.filter(item => item !== option) : [...current, option];
-      return {
-        ...prev,
-        [key]: updated,
-      };
+      const updated = exists ? 
+        current.filter(item => item !== option) : 
+        [...current, option];
+      return { ...prev, [key]: updated };
     });
-  };
+  }, [isFillMode]);
 
-  const mockFileAttach = (key) => {
-    if (!isFillMode) {
-      return;
-    }
-    const fakeFileName = `upload-${new Date().getTime()}.jpg`;
+  const mockFileAttach = useCallback((key) => {
+    if (!isFillMode) return;
+    const fakeFileName = `upload-${Date.now()}.jpg`;
     handleSingleSelect(key, fakeFileName);
-  };
+  }, [isFillMode, handleSingleSelect]);
 
-  const getScaleRange = (question) => {
+  const getScaleRange = useCallback((question) => {
     const min = Number(question?.scaleMin) || 1;
     const max = Number(question?.scaleMax) || 5;
     if (Number.isNaN(min) || Number.isNaN(max) || max <= min) {
       return [1, 2, 3, 4, 5];
     }
     return Array.from({ length: max - min + 1 }, (_, idx) => min + idx);
-  };
+  }, []);
 
-  const validateResponses = () => {
+  // ==================== VALIDATION ====================
+  const validateResponses = useCallback(() => {
     const missing = [];
     questions.forEach((question, index) => {
-      if (!question?.isRequired) {
-        return;
-      }
+      if (!question?.isRequired) return;
       const key = getQuestionKey(question, index);
       const value = responses[key];
-      const isEmpty =
+      const isEmpty = 
         value === undefined ||
         value === null ||
         value === '' ||
@@ -284,171 +536,167 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
       }
     });
     return missing;
+  }, [questions, responses]);
+
+  // ==================== SUBMIT FUNCTION ====================
+  const handleSubmit = async () => {
+    if (!isFillMode || isSubmitting) return;
+
+    console.log('🚀 Starting survey submission...');
+
+    // 1. Required questions validation
+    const missing = validateResponses();
+    if (missing.length) {
+      const previewList = missing.slice(0, 3).map(item => `• ${item}`).join('\n');
+      const suffix = missing.length > 3 ? '\n• ...and more' : '';
+      Alert.alert('Complete Required Questions', `${previewList}${suffix}`);
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      
+      // 2. Get user session
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const session = sessionData?.session;
+      if (!session) {
+        Alert.alert('Authentication Required', 'Please sign in again to submit responses.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const surveyIdNumeric = Number(surveyData?.id || surveyIdFromParams);
+      if (!surveyIdNumeric) {
+        Alert.alert('Missing Survey', 'Unable to determine which survey to submit.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      console.log('👤 User ID:', session.user.id);
+      console.log('📋 Survey ID:', surveyIdNumeric);
+
+      // 3. Check if already filled
+      const { data: existingRows, error: existingError } = await supabase
+        .from('survey_responses')
+        .select('id')
+        .eq('survey_id', surveyIdNumeric)
+        .eq('user_id', session.user.id);
+
+      if (existingError) throw existingError;
+      if (Array.isArray(existingRows) && existingRows.length > 0) {
+        Alert.alert('Already Filled', 'You have already submitted this survey.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      // 4. Prepare response data
+      const formattedAnswers = questions.map((question, index) => {
+        const key = getQuestionKey(question, index);
+        const answer = responses[key];
+        
+        let formattedAnswer = answer;
+        if (Array.isArray(answer)) {
+          formattedAnswer = answer;
+        } else if (answer === null || answer === undefined) {
+          formattedAnswer = '';
+        }
+        
+        return {
+          questionId: String(question?.id || question?.questionId || index + 1),
+          questionText: question?.questionText || `Question ${index + 1}`,
+          questionType: question?.questionType || 'text',
+          answer: formattedAnswer
+        };
+      });
+
+      console.log('📦 Response data being sent:', formattedAnswers);
+      console.log('📝 Prepared answers:', formattedAnswers.length);
+      
+      // 5. Calculate time taken
+      const timeTakenSeconds = Math.max(1, Math.round((Date.now() - fillStartRef.current) / 1000));
+      console.log('⏰ Time taken:', timeTakenSeconds, 'seconds');
+      
+      // 6. Device info
+      const deviceInfo = {
+        os: Platform.OS,
+        version: Platform.Version || '',
+        model: Platform.constants?.Model || 'unknown'
+      };
+
+      // 7. Call DATABASE VALIDATION FUNCTION
+      console.log('🔐 Calling database validation function...');
+      
+      const { data: validationResult, error: validationError } = await supabase.rpc(
+        'validate_survey_response_comprehensive',
+        {
+          p_survey_id: surveyIdNumeric,
+          p_user_id: session.user.id,
+          p_response_data: formattedAnswers,
+          p_time_taken_seconds: timeTakenSeconds,
+          p_device_info: deviceInfo
+        }
+      );
+
+      if (validationError) {
+        console.error('❌ Database validation error:', validationError);
+        throw validationError;
+      }
+
+      if (!validationResult || validationResult.length === 0) {
+        throw new Error('No validation result returned from database');
+      }
+
+      const {
+        response_id,
+        is_valid,
+        reward_amount,
+        payment_status,
+        rejection_reason,
+        time_validation_passed,
+        duplicate_validation_passed
+      } = validationResult[0];
+
+      console.log('📊 Validation result:', {
+        is_valid,
+        reward_amount,
+        payment_status,
+        rejection_reason,
+        time_validation_passed,
+        duplicate_validation_passed
+      });
+
+      // 8. Show appropriate message
+      Alert.alert(
+        is_valid ? 'Success!' : 'Response Recorded',
+        is_valid 
+          ? `Survey submitted successfully!\n\nYour response is under review. If approved, Rs ${reward_amount} will be credited to your wallet within 24 hours.`
+          : `Your response has been recorded but was not accepted due to quality validation.\n\nReason: ${rejection_reason}\n\nNo payment will be issued for this response.`,
+        [{ 
+          text: 'OK', 
+          onPress: () => navigation.navigate('FillerDashboard', {
+            refreshKey: Date.now(),
+            defaultSurveyTab: 'filled',
+            showValidationResult: !is_valid,
+            validationMessage: !is_valid ? rejection_reason : null,
+          })
+        }]
+      );
+      
+    } catch (error) {
+      console.error('❌ Error submitting responses:', error);
+      Alert.alert('Submission Failed', error.message || 'Unable to submit responses. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSubmit = async () => {
-  if (!isFillMode || isSubmitting) {
-    return;
-  }
-
-  const missing = validateResponses();
-  if (missing.length) {
-    const previewList = missing.slice(0, 3).map(item => `• ${item}`).join('\n');
-    const suffix = missing.length > 3 ? '\n• ...and more' : '';
-    Alert.alert(
-      'Complete Required Questions',
-      `${previewList}${suffix}` || 'Please answer all required questions.',
-    );
-    return;
-  }
-
-  try {
-    setIsSubmitting(true);
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-
-    if (sessionError) {
-      throw sessionError;
-    }
-
-    const session = sessionData?.session;
-    if (!session) {
-      Alert.alert('Authentication Required', 'Please sign in again to submit responses.');
-      setIsSubmitting(false);
-      return;
-    }
-
-    const surveyIdNumeric = Number(surveyData?.id || surveyIdFromParams);
-    if (!surveyIdNumeric) {
-      Alert.alert('Missing Survey', 'Unable to determine which survey to submit.');
-      setIsSubmitting(false);
-      return;
-    }
-
-    const { data: existingRows, error: existingError } = await supabase
-      .from('survey_responses')
-      .select('id')
-      .eq('survey_id', surveyIdNumeric)
-      .eq('user_id', session.user.id);
-
-    if (existingError) {
-      throw existingError;
-    }
-
-    if (Array.isArray(existingRows) && existingRows.length > 0) {
-      Alert.alert('Already Filled', 'You have already submitted this survey.');
-      setIsSubmitting(false);
-      return;
-    }
-
-    const formattedAnswers = questions.map((question, index) => ({
-      questionId: question?.id || question?.questionId || index + 1,
-      questionText: question?.questionText || `Question ${index + 1}`,
-      questionType: question?.questionType || 'text',
-      answer: responses[getQuestionKey(question, index)] ?? null,
-    }));
-
-    const timeTakenSeconds = Math.max(1, Math.round((Date.now() - (fillStartRef.current || Date.now())) / 1000));
-    const deviceInfo = `${Platform.OS} ${Platform.Version || ''}`.trim();
-    const rewardValue = Number(surveyData?.price) || 0;
-
-    // ✅ CORRECT: payment_status 'paid' set karein
-    const { error: insertError } = await supabase
-      .from('survey_responses')
-      .insert([
-        {
-          survey_id: surveyIdNumeric,
-          user_id: session.user.id,
-          response_data: formattedAnswers,
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-          time_taken_seconds: timeTakenSeconds,
-          device_info: deviceInfo,
-          reward_amount: rewardValue,
-          payment_status: 'paid', // ✅ YAHAN CHANGE
-        },
-      ]);
-
-    if (insertError) {
-      throw insertError;
-    }
-
-    const currentCount = Number(surveyData?.responses_collected ?? surveyData?.responsesCollected ?? 0);
-    const nextCount = currentCount + 1;
-
-    await supabase
-      .from('surveys')
-      .update({ responses_collected: nextCount })
-      .eq('id', surveyIdNumeric);
-
-    setSurveyData(prev => ({
-      ...prev,
-      responses_collected: nextCount,
-      responsesCollected: nextCount,
-    }));
-
-    // ✅ Show success message
-    Alert.alert(
-      'Success!',
-      `Survey submitted successfully! Rs ${rewardValue} has been credited to your wallet.`,
-      [{ text: 'OK' }]
-    );
-
-    navigation.navigate('FillerDashboard', {
-      refreshKey: Date.now(),
-      defaultSurveyTab: 'filled',
-      successSurveyTitle: formHeading,
-      awardedAmount: rewardValue,
-      showPaymentSuccess: true, // ✅ YEH BHI ADD KAREIN
-    });
-  } catch (error) {
-    console.error('Error submitting responses:', error);
-    Alert.alert('Submission Failed', error.message || 'Unable to submit responses. Please try again.');
-  } finally {
-    setIsSubmitting(false);
-  }
-};
-
-  useEffect(() => {
-    console.log('ViewPublishedSurvey received data:', surveyData);
-    console.log('Questions count:', questions.length);
-  }, [surveyData, questions]);
-
-  if (isLoadingSurvey) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#FF7E1D" />
-          <Text style={styles.loadingText}>Loading survey...</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!surveyData || Object.keys(surveyData).length === 0) {
-    return (
-      <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
-        <MaterialCommunityIcons name="alert-circle-outline" size={50} color="#FF7800" />
-        <Text style={{ fontSize: 18, color: '#666', marginTop: 20 }}>
-          {hasLoadError ? 'Unable to load this survey' : 'No survey data found'}
-        </Text>
-        <TouchableOpacity 
-          onPress={() => navigation.goBack()} 
-          style={styles.goBackButton}
-        >
-          <Text style={{ color: '#fff', fontWeight: 'bold' }}>Go Back</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
-  }
-
-  // --- Question Rendering Component (View Only) ---
-  const renderQuestion = (question, index) => {
-    if (!question) {
-      return null;
-    }
+  // ==================== QUESTION RENDERER ====================
+  const renderQuestion = useCallback((question, index) => {
+    if (!question) return null;
 
     const questionNumber = `Q${index + 1}`;
-    const { questionType, questionText, options, isRequired, media, placeholder } = question || {};
+    const { questionType, questionText, options, isRequired, media, placeholder, isHiddenFromUser } = question || {};
     const questionKey = getQuestionKey(question, index);
     const currentValue = responses[questionKey];
     const checkboxSelections = Array.isArray(currentValue) ? currentValue : [];
@@ -464,9 +712,7 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
 
     actualOptions = actualOptions
       .map(option => {
-        if (typeof option === 'string') {
-          return option.trim();
-        }
+        if (typeof option === 'string') return option.trim();
         if (option && typeof option === 'object') {
           return option.text || option.label || option.value || '';
         }
@@ -475,7 +721,7 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
       .filter(Boolean);
 
     if (!actualOptions || actualOptions.length === 0) {
-      if (questionType === 'multiple_choice' || questionType === 'checkboxes' || questionType === 'dropdown') {
+      if (['multiple_choice', 'checkboxes', 'dropdown'].includes(questionType)) {
         actualOptions = ['Option 1', 'Option 2', 'Option 3'];
       }
     }
@@ -513,6 +759,7 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
         <View style={styles.questionHeaderText}>
           <Text style={styles.questionText}>{questionText || `Question ${index + 1}`}</Text>
           {isRequired && <Text style={styles.requiredMarker}>*</Text>}
+          {/* NO BADGES FOR DUPLICATE/ATTENTION CHECKS */}
         </View>
       </View>
     );
@@ -675,9 +922,7 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
             <TouchableOpacity
               style={styles.dropdownSelector}
               onPress={() => {
-                if (!isFillMode) {
-                  return;
-                }
+                if (!isFillMode) return;
                 setActiveDropdown(activeDropdown === questionKey ? null : questionKey);
               }}
               activeOpacity={isFillMode ? 0.85 : 1}
@@ -766,38 +1011,6 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
         );
         break;
 
-      case 'time':
-        content = (
-          <View style={styles.iconTextInputContainer}>
-            <MaterialCommunityIcons name="clock-outline" size={20} color="#999" style={styles.inputIcon} />
-            <TextInput
-              style={styles.inputField}
-              placeholder="HH:MM"
-              placeholderTextColor="#999"
-              value={currentValue || ''}
-              onChangeText={(text) => handleSingleSelect(questionKey, text)}
-              editable={isFillMode}
-            />
-          </View>
-        );
-        break;
-
-      case 'date':
-        content = (
-          <View style={styles.iconTextInputContainer}>
-            <MaterialCommunityIcons name="calendar-month-outline" size={20} color="#999" style={styles.inputIcon} />
-            <TextInput
-              style={styles.inputField}
-              placeholder="DD/MM/YYYY"
-              placeholderTextColor="#999"
-              value={currentValue || ''}
-              onChangeText={(text) => handleSingleSelect(questionKey, text)}
-              editable={isFillMode}
-            />
-          </View>
-        );
-        break;
-
       default:
         content = (
           <View style={styles.fallbackContainer}>
@@ -816,7 +1029,36 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
         {content}
       </View>
     );
-  };
+  }, [isFillMode, responses, handleSingleSelect, handleCheckboxToggle, mockFileAttach, getScaleRange, activeDropdown]);
+
+  // ==================== RENDER ====================
+  if (isLoadingSurvey) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#FF7E1D" />
+          <Text style={styles.loadingText}>Loading survey...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!surveyData || Object.keys(surveyData).length === 0) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
+        <MaterialCommunityIcons name="alert-circle-outline" size={50} color="#FF7800" />
+        <Text style={{ fontSize: 18, color: '#666', marginTop: 20 }}>
+          {hasLoadError ? 'Unable to load this survey' : 'No survey data found'}
+        </Text>
+        <TouchableOpacity 
+          onPress={() => navigation.goBack()} 
+          style={styles.goBackButton}
+        >
+          <Text style={{ color: '#fff', fontWeight: 'bold' }}>Go Back</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -825,14 +1067,12 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View style={styles.container}>
-          {/* ✅ SIMPLE Header - No preview text */}
+          {/* Header */}
           <View style={styles.fixedHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
                 <MaterialIcons name="arrow-back-ios" size={24} color="#333" />
               </TouchableOpacity>
-
-              {/* ✅ Simple title - no gradient */}
               <Text style={styles.headerTitle}>{formHeading}</Text>
             </View>
           </View>
@@ -848,13 +1088,24 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
                   <MaterialCommunityIcons name="clipboard-text-outline" size={28} color="#fff" />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  {/* ✅ Simple form title - no gradient */}
                   <Text style={styles.formTitle}>{formHeading}</Text>
-                  {/* Description */}
                   <Text style={styles.formDescription}>{formDescription}</Text>
+                  
+                  {/* REMOVED ALL QUALITY VALIDATION INFO FROM UI */}
+                  
+                  {isFillMode && surveyData?.estimated_completion_time && (
+                    <View style={styles.timeInfoContainer}>
+                      <MaterialIcons name="access-time" size={14} color="#FF9800" />
+                      <Text style={styles.timeInfoText}>
+                        Estimated time: {Math.ceil(surveyData.estimated_completion_time / 60)} minutes
+                      </Text>
+                    </View>
+                  )}
                 </View>
                 <View style={styles.questionBadge}>
-                  <Text style={styles.questionBadgeText}>{questions.length} questions</Text>
+                  <Text style={styles.questionBadgeText}>
+                    {questions.filter(q => !q.isHiddenFromCreator).length} questions
+                  </Text>
                 </View>
               </View>
             </View>
@@ -896,7 +1147,11 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
                   </Text>
                 </LinearGradient>
               </TouchableOpacity>
-              <Text style={styles.submitHint}>You can review your answers before sending.</Text>
+              <Text style={styles.submitHint}>
+                You can review your answers before sending.
+              </Text>
+              
+              {/* REMOVED QUALITY VALIDATION WARNING */}
             </View>
           )}
         </View>
@@ -905,6 +1160,7 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
   );
 };
 
+// ==================== STYLES ====================
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -925,14 +1181,13 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
   },
-  // --- Simple Header ---
   fixedHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: '#FFF8F1', 
+    backgroundColor: '#FFF8F1',
     borderBottomWidth: 1,
     borderBottomColor: '#F0EDEA',
     paddingBottom: 20,
@@ -948,14 +1203,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     flex: 1,
   },
-
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 20,
-    paddingBottom: 140, 
+    paddingBottom: 140,
   },
-
-  // --- Form Header Card ---
   formHeader: {
     marginTop: 0,
     marginBottom: 16,
@@ -970,7 +1222,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 3,
     elevation: 1,
-    borderLeftWidth: 0.001, 
+    borderLeftWidth: 0.001,
     borderLeftColor: '#000',
     backgroundColor: '#FFF8F1',
     borderColor: '#000',
@@ -995,6 +1247,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
     lineHeight: 18,
   },
+  timeInfoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  timeInfoText: {
+    fontSize: 11,
+    color: '#FF9800',
+    marginLeft: 4,
+    fontWeight: '500',
+  },
   questionBadge: {
     position: 'absolute',
     top: -15,
@@ -1015,8 +1278,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 12,
   },
-
-  // --- Question Card Styles ---
   questionCard: {
     backgroundColor: '#fff',
     borderRadius: 14,
@@ -1027,9 +1288,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 3,
-    borderTopWidth: 0, 
-    borderColor: '#F0EDEA', 
-    borderWidth: 1, 
+    borderTopWidth: 0,
+    borderColor: '#F0EDEA',
+    borderWidth: 1,
   },
   questionHeader: {
     flexDirection: 'row',
@@ -1039,7 +1300,7 @@ const styles = StyleSheet.create({
   questionNumberCircle: {
     width: 36,
     height: 36,
-    borderRadius: 8, 
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1053,12 +1314,14 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
   },
   questionText: {
     fontSize: 17,
     fontWeight: '700',
     color: '#222',
     marginRight: 4,
+    flexShrink: 1,
   },
   requiredMarker: {
     color: '#FF6B6B',
@@ -1066,8 +1329,22 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginTop: -2,
   },
-
-  // --- Options (Radio/Checkbox) - EMPTY ---
+  mediaContainer: {
+    marginBottom: 12,
+    alignItems: 'center',
+  },
+  mediaImage: {
+    width: 200,
+    height: 120,
+    borderRadius: 8,
+  },
+  mediaIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   optionsContainer: {
     marginTop: 4,
   },
@@ -1128,26 +1405,6 @@ const styles = StyleSheet.create({
   optionTextSelected: {
     color: '#C04D00',
   },
-
-  // --- Media Styles ---
-  mediaContainer: {
-    marginBottom: 12,
-    alignItems: 'center',
-  },
-  mediaImage: {
-    width: 200,
-    height: 120,
-    borderRadius: 8,
-  },
-  mediaIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  // --- Long/Short Answer ---
   longTextInputContainer: {
     borderRadius: 8,
     borderWidth: 1,
@@ -1170,8 +1427,6 @@ const styles = StyleSheet.create({
     color: '#333',
     padding: 0,
   },
-
-  // --- Input with Icon ---
   iconTextInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1192,8 +1447,6 @@ const styles = StyleSheet.create({
     color: '#333',
     paddingVertical: 0,
   },
-
-  // --- Rating ---
   ratingContainer: {
     marginTop: 10,
   },
@@ -1231,8 +1484,6 @@ const styles = StyleSheet.create({
     color: '#666',
     fontWeight: '600',
   },
-  
-  // --- Linear Rating ---
   linearScaleContainer: {
     backgroundColor: '#FBFBFB',
     borderRadius: 10,
@@ -1285,11 +1536,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#999',
   },
-
-  // --- Date / Time / Dropdown ---
   dropdownSelector: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#F0EDEA',
@@ -1326,8 +1574,6 @@ const styles = StyleSheet.create({
     color: '#C04D00',
     fontWeight: '600',
   },
-  
-  // --- Picture Upload ---
   uploadContainer: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -1355,8 +1601,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#A35613',
   },
-
-  // --- Fallback Styles ---
   fallbackContainer: {
     padding: 15,
     backgroundColor: '#FFF8F1',
@@ -1368,8 +1612,6 @@ const styles = StyleSheet.create({
     color: '#FF7E1D',
     fontWeight: '600',
   },
-
-  // --- No Questions State ---
   noQuestionsContainer: {
     alignItems: 'center',
     padding: 30,
@@ -1383,8 +1625,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 10,
   },
-
-  // --- Submit Footer ---
   submitFooter: {
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -1422,8 +1662,6 @@ const styles = StyleSheet.create({
     color: '#999',
     textAlign: 'center',
   },
-
-  // --- Error State ---
   goBackButton: {
     marginTop: 20,
     padding: 10,

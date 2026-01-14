@@ -7,10 +7,12 @@ import {
   TouchableOpacity,
   Alert,
   RefreshControl,
+  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useNavigation, useIsFocused, useRoute } from '@react-navigation/native';
 import { supabase } from '../../supabaseClient';
 
 // Supabase Configuration
@@ -20,17 +22,213 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const PublishedSurveysScreen = () => {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
+  const route = useRoute();
   
   const [publishedSurveys, setPublishedSurveys] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedSurvey, setSelectedSurvey] = useState(null);
   const [currentUserId, setCurrentUserId] = useState(null);
+  
+  // ✅ NEW: Statistics Modal State
+  const [showStatsModal, setShowStatsModal] = useState(false);
+  const [selectedSurveyStats, setSelectedSurveyStats] = useState(null);
+  const [loadingStats, setLoadingStats] = useState(false);
+  const [surveyResponses, setSurveyResponses] = useState([]);
 
   useEffect(() => {
     if (isFocused) {
       loadCurrentUser();
+      
+      // Check if we need to show statistics from dashboard
+      if (route.params?.showStats) {
+        handleViewDetailedStats();
+      }
     }
-  }, [isFocused]);
+  }, [isFocused, route.params]);
+
+  // ✅ NEW: Handle detailed statistics from dashboard
+  const handleViewDetailedStats = () => {
+    if (route.params?.statsData) {
+      setSelectedSurveyStats(route.params.statsData);
+      setShowStatsModal(true);
+    } else {
+      // Load overall statistics
+      loadOverallStatistics();
+    }
+  };
+
+  // ✅ NEW: Load overall statistics
+  const loadOverallStatistics = async () => {
+    if (!currentUserId) return;
+    
+    try {
+      setLoadingStats(true);
+      
+      // Get all surveys by this creator
+      const { data: surveys, error: surveysError } = await supabase
+        .from('surveys')
+        .select('id, title, estimated_completion_time, attention_check_enabled, quality_validation_enabled')
+        .eq('user_id', currentUserId)
+        .in('status', ['published', 'finished']);
+
+      if (surveysError || !surveys) {
+        Alert.alert("Error", "Failed to load survey statistics");
+        return;
+      }
+
+      const surveyIds = surveys.map(s => s.id);
+      
+      // Get all responses for these surveys
+      const { data: responses, error: responsesError } = await supabase
+        .from('survey_responses')
+        .select('*')
+        .in('survey_id', surveyIds);
+
+      if (responsesError) {
+        console.error('Error loading responses:', responsesError);
+        return;
+      }
+
+      // Calculate statistics
+      let totalResponses = responses?.length || 0;
+      let validResponses = responses?.filter(r => r.is_valid_response === true).length || 0;
+      let rejectedResponses = responses?.filter(r => r.is_valid_response === false).length || 0;
+      
+      let timeValidationFailed = responses?.filter(r => r.time_validation_passed === false).length || 0;
+      let attentionCheckFailed = responses?.filter(r => r.attention_check_passed === false).length || 0;
+      let otherReasons = rejectedResponses - (timeValidationFailed + attentionCheckFailed);
+      
+      let totalEarnings = responses
+        ?.filter(r => r.payment_status === 'paid')
+        .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
+      
+      // Calculate average time taken
+      const validTimes = responses
+        ?.filter(r => r.is_valid_response === true && r.time_taken_seconds)
+        .map(r => r.time_taken_seconds) || [];
+      
+      const avgTimeSeconds = validTimes.length > 0 
+        ? Math.round(validTimes.reduce((a, b) => a + b, 0) / validTimes.length)
+        : 0;
+      
+      const stats = {
+        totalResponses,
+        validResponses,
+        rejectedResponses,
+        totalEarnings,
+        timeValidationFailed,
+        attentionCheckFailed,
+        otherReasons,
+        avgTimeMinutes: Math.round(avgTimeSeconds / 60),
+        surveysCount: surveys.length,
+        surveysWithAttentionCheck: surveys.filter(s => s.attention_check_enabled === true).length,
+        surveysWithTimeValidation: surveys.filter(s => s.quality_validation_enabled !== false).length,
+      };
+      
+      setSelectedSurveyStats(stats);
+      setShowStatsModal(true);
+      
+    } catch (error) {
+      console.error('Error loading overall statistics:', error);
+      Alert.alert("Error", "Failed to load statistics");
+    } finally {
+      setLoadingStats(false);
+    }
+  };
+
+  // ✅ NEW: Load detailed statistics for a specific survey
+  const loadSurveyStatistics = async (surveyId) => {
+    try {
+      setLoadingStats(true);
+      
+      // Get survey details
+      const { data: survey, error: surveyError } = await supabase
+        .from('surveys')
+        .select('*')
+        .eq('id', surveyId)
+        .single();
+
+      if (surveyError) throw surveyError;
+
+      // Get all responses for this survey
+      const { data: responses, error: responsesError } = await supabase
+        .from('survey_responses')
+        .select('*')
+        .eq('survey_id', surveyId);
+
+      if (responsesError) throw responsesError;
+
+      setSurveyResponses(responses || []);
+
+      // Calculate detailed statistics
+      const totalResponses = responses?.length || 0;
+      const validResponses = responses?.filter(r => r.is_valid_response === true).length || 0;
+      const rejectedResponses = responses?.filter(r => r.is_valid_response === false).length || 0;
+      
+      const timeValidationFailed = responses?.filter(r => r.time_validation_passed === false).length || 0;
+      const attentionCheckFailed = responses?.filter(r => r.attention_check_passed === false).length || 0;
+      const otherReasons = rejectedResponses - (timeValidationFailed + attentionCheckFailed);
+      
+      const totalPaid = responses
+        ?.filter(r => r.payment_status === 'paid')
+        .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
+      
+      const totalPending = responses
+        ?.filter(r => r.payment_status === 'pending')
+        .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
+      
+      // Calculate time statistics
+      const validTimes = responses
+        ?.filter(r => r.is_valid_response === true && r.time_taken_seconds)
+        .map(r => r.time_taken_seconds) || [];
+      
+      const avgTimeSeconds = validTimes.length > 0 
+        ? Math.round(validTimes.reduce((a, b) => a + b, 0) / validTimes.length)
+        : 0;
+      
+      const minTimeSeconds = validTimes.length > 0 ? Math.min(...validTimes) : 0;
+      const maxTimeSeconds = validTimes.length > 0 ? Math.max(...validTimes) : 0;
+      
+      // Get attention check mismatch details
+      const attentionCheckMismatches = responses
+        ?.filter(r => r.attention_check_mismatches > 0)
+        .map(r => ({
+          userId: r.user_id,
+          mismatches: r.attention_check_mismatches,
+          timeTaken: r.time_taken_seconds,
+        })) || [];
+
+      const stats = {
+        surveyTitle: survey.title,
+        surveyDescription: survey.description,
+        totalResponses,
+        validResponses,
+        rejectedResponses,
+        successRate: totalResponses > 0 ? Math.round((validResponses / totalResponses) * 100) : 0,
+        totalPaid,
+        totalPending,
+        timeValidationFailed,
+        attentionCheckFailed,
+        otherReasons,
+        avgTimeMinutes: Math.round(avgTimeSeconds / 60),
+        minTimeMinutes: Math.round(minTimeSeconds / 60),
+        maxTimeMinutes: Math.round(maxTimeSeconds / 60),
+        attentionCheckMismatches,
+        estimatedTime: survey.estimated_completion_time ? Math.round(survey.estimated_completion_time / 60) : 0,
+        attentionCheckEnabled: survey.attention_check_enabled || false,
+        qualityValidationEnabled: survey.quality_validation_enabled !== false,
+        surveyCreated: survey.created_at,
+      };
+
+      setSelectedSurveyStats(stats);
+      
+    } catch (error) {
+      console.error('Error loading survey statistics:', error);
+      Alert.alert("Error", "Failed to load survey statistics");
+    } finally {
+      setLoadingStats(false);
+    }
+  };
 
   // ✅ FIRST: Load current authenticated user
   const loadCurrentUser = async () => {
@@ -172,6 +370,12 @@ const PublishedSurveysScreen = () => {
       status: survey.status || 'published',
       isDraft: survey.is_draft || false,
       user_id: survey.user_id,
+      // ✅ NEW: Quality Validation Fields
+      estimated_completion_time: survey.estimated_completion_time,
+      min_time_threshold: survey.min_time_threshold,
+      max_time_threshold: survey.max_time_threshold,
+      attention_check_enabled: survey.attention_check_enabled || false,
+      quality_validation_enabled: survey.quality_validation_enabled !== false,
       // Add these for preview compatibility
       formHeading: survey.title || "Untitled Survey",
       formDescription: survey.description || "No description provided"
@@ -181,7 +385,9 @@ const PublishedSurveysScreen = () => {
     if (transformedSurveys.length > 0) {
       console.log('Sample survey:', {
         title: transformedSurveys[0].title,
-        user_id: transformedSurveys[0].user_id?.substring(0, 8) + '...'
+        user_id: transformedSurveys[0].user_id?.substring(0, 8) + '...',
+        attention_check_enabled: transformedSurveys[0].attention_check_enabled,
+        quality_validation_enabled: transformedSurveys[0].quality_validation_enabled
       });
     }
     
@@ -436,8 +642,15 @@ const PublishedSurveysScreen = () => {
     );
   };
 
+  // ✅ UPDATED: View Analytics with Quality Validation Stats
   const handleViewAnalytics = (survey) => {
     const progressPercentage = getProgressPercentage(survey);
+    
+    const qualityInfo = survey.quality_validation_enabled 
+      ? `✅ Quality Validation: ENABLED\n` +
+        `⏱️ Estimated Time: ${survey.estimated_completion_time ? Math.round(survey.estimated_completion_time/60) : '5'} minutes\n` +
+        `🔍 Attention Check: ${survey.attention_check_enabled ? 'ENABLED' : 'DISABLED'}`
+      : `⚠️ Quality Validation: DISABLED`;
     
     Alert.alert(
       `📊 Analytics for: ${survey.title}`,
@@ -446,13 +659,39 @@ const PublishedSurveysScreen = () => {
       `🌐 Type: ${survey.isPublicForm ? "Public Form" : "Private Form"}\n` +
       `📈 Progress: ${survey.responsesCollected}/${survey.totalResponses} responses\n` +
       `🎯 Completion: ${progressPercentage.toFixed(1)}%\n` +
-      `💰 Estimated Value: Rs ${survey.price}\n` +
+      `💰 Price per Response: Rs ${survey.price}\n\n` +
+      `🔒 QUALITY SETTINGS:\n` +
+      qualityInfo + `\n\n` +
       `📅 Published: ${formatDate(survey.createdAt)}\n` +
-      `🔄 Last Updated: ${formatDate(survey.updatedAt)}\n` +
-      `👤 User ID: ${survey.user_id?.substring(0, 8)}...`,
+      `🔄 Last Updated: ${formatDate(survey.updatedAt)}`,
       [
-        { text: "OK" }
+        { 
+          text: "View Detailed Stats", 
+          onPress: () => loadSurveyStatistics(survey.id) 
+        },
+        { text: "Close" }
       ]
+    );
+  };
+
+  // ✅ NEW: Quality Validation Badge Component
+  const QualityValidationBadge = ({ survey }) => {
+    if (!survey.quality_validation_enabled) {
+      return (
+        <View style={styles.qualityBadgeDisabled}>
+          <MaterialIcons name="warning" size={12} color="#fff" />
+          <Text style={styles.qualityBadgeText}>No Quality Check</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.qualityBadgeEnabled}>
+        <MaterialCommunityIcons name="shield-check" size={12} color="#fff" />
+        <Text style={styles.qualityBadgeText}>
+          Quality Check {survey.attention_check_enabled ? '✓' : ''}
+        </Text>
+      </View>
     );
   };
 
@@ -517,21 +756,26 @@ const PublishedSurveysScreen = () => {
                   </Text>
                 </View>
                 
-                <View style={[
-                  styles.statusBadge,
-                  isCompleted ? styles.completedBadge : styles.liveBadge
-                ]}>
-                  <MaterialCommunityIcons 
-                    name={isCompleted ? "check-circle" : "check-circle"} 
-                    size={14} 
-                    color={isCompleted ? "#fff" : "#4CAF50"} 
-                  />
-                  <Text style={[
-                    styles.statusText,
-                    isCompleted ? styles.completedText : styles.liveText
+                <View style={styles.statusRow}>
+                  <View style={[
+                    styles.statusBadge,
+                    isCompleted ? styles.completedBadge : styles.liveBadge
                   ]}>
-                    {isCompleted ? 'COMPLETED' : 'LIVE'}
-                  </Text>
+                    <MaterialCommunityIcons 
+                      name={isCompleted ? "check-circle" : "check-circle"} 
+                      size={14} 
+                      color={isCompleted ? "#fff" : "#4CAF50"} 
+                    />
+                    <Text style={[
+                      styles.statusText,
+                      isCompleted ? styles.completedText : styles.liveText
+                    ]}>
+                      {isCompleted ? 'COMPLETED' : 'LIVE'}
+                    </Text>
+                  </View>
+                  
+                  {/* ✅ NEW: Quality Validation Badge */}
+                  <QualityValidationBadge survey={survey} />
                 </View>
               </View>
               
@@ -633,6 +877,19 @@ const PublishedSurveysScreen = () => {
 
             {selectedSurvey?.id === survey.id && (
               <View style={styles.dropdownMenu}>
+                <TouchableOpacity 
+                  style={styles.menuItem}
+                  onPress={() => {
+                    loadSurveyStatistics(survey.id);
+                    setSelectedSurvey(null);
+                  }}
+                >
+                  <MaterialIcons name="bar-chart" size={20} color="#2196F3" />
+                  <Text style={[styles.menuItemText, { color: '#2196F3' }]}>
+                    Quality Validation Stats
+                  </Text>
+                </TouchableOpacity>
+                
                 {!isCompleted && (
                   <TouchableOpacity 
                     style={styles.menuItem}
@@ -664,6 +921,176 @@ const PublishedSurveysScreen = () => {
     );
   };
 
+  // ✅ NEW: Statistics Modal Component
+  const StatisticsModal = () => {
+    if (!selectedSurveyStats) return null;
+
+    const isOverallStats = !selectedSurveyStats.surveyTitle;
+    const title = isOverallStats 
+      ? "Overall Quality Validation Statistics" 
+      : `Quality Stats: ${selectedSurveyStats.surveyTitle}`;
+    
+    return (
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={showStatsModal}
+        onRequestClose={() => setShowStatsModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{title}</Text>
+              <TouchableOpacity onPress={() => setShowStatsModal(false)}>
+                <MaterialIcons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+            
+            <ScrollView style={styles.modalScrollView} showsVerticalScrollIndicator={false}>
+              {loadingStats ? (
+                <View style={styles.loadingStats}>
+                  <ActivityIndicator size="large" color="#FF7800" />
+                  <Text style={styles.loadingStatsText}>Loading statistics...</Text>
+                </View>
+              ) : (
+                <>
+                  {/* Summary Stats */}
+                  <View style={styles.summaryStats}>
+                    <View style={styles.summaryStat}>
+                      <Text style={styles.summaryStatNumber}>{selectedSurveyStats.totalResponses || 0}</Text>
+                      <Text style={styles.summaryStatLabel}>Total Responses</Text>
+                    </View>
+                    <View style={styles.summaryStat}>
+                      <Text style={[styles.summaryStatNumber, { color: '#4CAF50' }]}>
+                        {selectedSurveyStats.validResponses || 0}
+                      </Text>
+                      <Text style={styles.summaryStatLabel}>Valid</Text>
+                    </View>
+                    <View style={styles.summaryStat}>
+                      <Text style={[styles.summaryStatNumber, { color: '#F44336' }]}>
+                        {selectedSurveyStats.rejectedResponses || 0}
+                      </Text>
+                      <Text style={styles.summaryStatLabel}>Rejected</Text>
+                    </View>
+                    <View style={styles.summaryStat}>
+                      <Text style={[styles.summaryStatNumber, { color: '#FF9800' }]}>
+                        {selectedSurveyStats.successRate || 0}%
+                      </Text>
+                      <Text style={styles.summaryStatLabel}>Success Rate</Text>
+                    </View>
+                  </View>
+                  
+                  {/* Financial Stats */}
+                  <View style={styles.statsCard}>
+                    <Text style={styles.statsCardTitle}>💰 Financial Summary</Text>
+                    <View style={styles.statsRow}>
+                      <Text style={styles.statsLabel}>Total Paid Out:</Text>
+                      <Text style={styles.statsValue}>Rs {selectedSurveyStats.totalPaid || 0}</Text>
+                    </View>
+                    {selectedSurveyStats.totalPending > 0 && (
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>Pending Payments:</Text>
+                        <Text style={styles.statsValuePending}>Rs {selectedSurveyStats.totalPending}</Text>
+                      </View>
+                    )}
+                  </View>
+                  
+                  {/* Rejection Reasons */}
+                  <View style={styles.statsCard}>
+                    <Text style={styles.statsCardTitle}>❌ Rejection Analysis</Text>
+                    <View style={styles.rejectionStats}>
+                      <View style={styles.rejectionItem}>
+                        <MaterialIcons name="access-time" size={16} color="#FF9800" />
+                        <Text style={styles.rejectionLabel}>Time Validation Failed:</Text>
+                        <Text style={styles.rejectionValue}>{selectedSurveyStats.timeValidationFailed || 0}</Text>
+                      </View>
+                      <View style={styles.rejectionItem}>
+                        <MaterialCommunityIcons name="psychology" size={16} color="#9C27B0" />
+                        <Text style={styles.rejectionLabel}>Attention Check Failed:</Text>
+                        <Text style={styles.rejectionValue}>{selectedSurveyStats.attentionCheckFailed || 0}</Text>
+                      </View>
+                      <View style={styles.rejectionItem}>
+                        <MaterialIcons name="error-outline" size={16} color="#757575" />
+                        <Text style={styles.rejectionLabel}>Other Reasons:</Text>
+                        <Text style={styles.rejectionValue}>{selectedSurveyStats.otherReasons || 0}</Text>
+                      </View>
+                    </View>
+                  </View>
+                  
+                  {/* Time Statistics */}
+                  <View style={styles.statsCard}>
+                    <Text style={styles.statsCardTitle}>⏱️ Time Statistics</Text>
+                    <View style={styles.statsRow}>
+                      <Text style={styles.statsLabel}>Average Completion Time:</Text>
+                      <Text style={styles.statsValue}>{selectedSurveyStats.avgTimeMinutes || 0} minutes</Text>
+                    </View>
+                    {selectedSurveyStats.minTimeMinutes && (
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>Fastest Response:</Text>
+                        <Text style={styles.statsValue}>{selectedSurveyStats.minTimeMinutes} minutes</Text>
+                      </View>
+                    )}
+                    {selectedSurveyStats.maxTimeMinutes && (
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>Slowest Response:</Text>
+                        <Text style={styles.statsValue}>{selectedSurveyStats.maxTimeMinutes} minutes</Text>
+                      </View>
+                    )}
+                  </View>
+                  
+                  {/* Attention Check Details */}
+                  {selectedSurveyStats.attentionCheckMismatches && 
+                   selectedSurveyStats.attentionCheckMismatches.length > 0 && (
+                    <View style={styles.statsCard}>
+                      <Text style={styles.statsCardTitle}>🔍 Attention Check Failures</Text>
+                      {selectedSurveyStats.attentionCheckMismatches.map((item, index) => (
+                        <View key={index} style={styles.mismatchItem}>
+                          <Text style={styles.mismatchText}>
+                            User: {item.userId?.substring(0, 8)}... | 
+                            Mismatches: {item.mismatches} | 
+                            Time: {Math.round(item.timeTaken/60)}min
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  
+                  {/* Overall Survey Stats */}
+                  {isOverallStats && (
+                    <View style={styles.statsCard}>
+                      <Text style={styles.statsCardTitle}>📊 Overall Survey Stats</Text>
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>Total Surveys:</Text>
+                        <Text style={styles.statsValue}>{selectedSurveyStats.surveysCount || 0}</Text>
+                      </View>
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>With Attention Check:</Text>
+                        <Text style={styles.statsValue}>{selectedSurveyStats.surveysWithAttentionCheck || 0}</Text>
+                      </View>
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLabel}>With Time Validation:</Text>
+                        <Text style={styles.statsValue}>{selectedSurveyStats.surveysWithTimeValidation || 0}</Text>
+                      </View>
+                    </View>
+                  )}
+                  
+                  <View style={styles.modalFooter}>
+                    <TouchableOpacity 
+                      style={styles.closeModalButton}
+                      onPress={() => setShowStatsModal(false)}
+                    >
+                      <Text style={styles.closeModalButtonText}>Close</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
+  };
+
   return (
     <View style={styles.container}>
       <LinearGradient
@@ -685,19 +1112,23 @@ const PublishedSurveysScreen = () => {
             <Text style={styles.headerSubtitle}>
               {publishedSurveys.length} survey{publishedSurveys.length !== 1 ? 's' : ''} published
             </Text>
-            {currentUserId && (
-              <Text style={styles.userIdText}>
-                User: {currentUserId.substring(0, 8)}...
-              </Text>
-            )}
           </View>
           
-          <TouchableOpacity 
-            style={styles.refreshButton}
-            onPress={onRefresh}
-          >
-            <MaterialIcons name="refresh" size={24} color="#fff" />
-          </TouchableOpacity>
+          <View style={styles.headerButtons}>
+            <TouchableOpacity 
+              style={styles.statsHeaderButton}
+              onPress={handleViewDetailedStats}
+            >
+              <MaterialIcons name="bar-chart" size={22} color="#fff" />
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.refreshHeaderButton}
+              onPress={onRefresh}
+            >
+              <MaterialIcons name="refresh" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
         </View>
       </LinearGradient>
 
@@ -734,11 +1165,11 @@ const PublishedSurveysScreen = () => {
               </View>
               
               <View style={styles.statCard}>
-                <MaterialIcons name="attach-money" size={30} color="#7C58FF" />
+                <MaterialCommunityIcons name="shield-check" size={30} color="#2196F3" />
                 <Text style={styles.statNumber}>
-                  Rs {publishedSurveys.reduce((sum, survey) => sum + survey.price, 0)}
+                  {publishedSurveys.filter(s => s.quality_validation_enabled).length}
                 </Text>
-                <Text style={styles.statLabel}>Total Value</Text>
+                <Text style={styles.statLabel}>Quality Check</Text>
               </View>
             </View>
 
@@ -770,6 +1201,9 @@ const PublishedSurveysScreen = () => {
           </>
         )}
       </ScrollView>
+      
+      {/* ✅ NEW: Statistics Modal */}
+      <StatisticsModal />
     </View>
   );
 };
@@ -810,13 +1244,16 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.8)',
     marginBottom: 2,
   },
-  userIdText: {
-    fontSize: 10,
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontFamily: 'monospace',
+  headerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
-  refreshButton: {
-    padding: 5,
+  statsHeaderButton: {
+    padding: 8,
+    marginRight: 10,
+  },
+  refreshHeaderButton: {
+    padding: 8,
   },
   scrollView: {
     flex: 1,
@@ -973,6 +1410,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
   surveyIcon: {
     width: 36,
     height: 36,
@@ -996,6 +1438,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignSelf: 'flex-start',
     marginTop: 4,
+    marginRight: 8,
   },
   liveBadge: {
     backgroundColor: '#E8F5E9',
@@ -1013,6 +1456,31 @@ const styles = StyleSheet.create({
   },
   completedText: {
     color: '#fff',
+  },
+  // ✅ NEW: Quality Badge Styles
+  qualityBadgeEnabled: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#2196F3',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  qualityBadgeDisabled: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#757575',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  qualityBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#fff',
+    marginLeft: 4,
   },
   menuButton: {
     padding: 4,
@@ -1132,7 +1600,7 @@ const styles = StyleSheet.create({
     zIndex: 1000,
     borderWidth: 1,
     borderColor: '#f0f0f0',
-    width: 180,
+    width: 200,
   },
   menuItem: {
     flexDirection: 'row',
@@ -1153,6 +1621,146 @@ const styles = StyleSheet.create({
   },
   deleteMenuText: {
     color: '#FF6B6B',
+  },
+  // ✅ NEW: Statistics Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '100%',
+    maxHeight: '80%',
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+    flex: 1,
+  },
+  modalScrollView: {
+    padding: 20,
+  },
+  loadingStats: {
+    alignItems: 'center',
+    padding: 40,
+  },
+  loadingStatsText: {
+    marginTop: 15,
+    fontSize: 16,
+    color: '#666',
+  },
+  summaryStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+  },
+  summaryStat: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  summaryStatNumber: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 4,
+  },
+  summaryStatLabel: {
+    fontSize: 12,
+    color: '#666',
+  },
+  statsCard: {
+    backgroundColor: '#F8F9FA',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 15,
+  },
+  statsCardTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 12,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e8e8e8',
+  },
+  statsLabel: {
+    fontSize: 14,
+    color: '#666',
+  },
+  statsValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+  },
+  statsValuePending: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FF9800',
+  },
+  rejectionStats: {
+    marginTop: 5,
+  },
+  rejectionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e8e8e8',
+  },
+  rejectionLabel: {
+    fontSize: 14,
+    color: '#666',
+    marginLeft: 8,
+    flex: 1,
+  },
+  rejectionValue: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#F44336',
+  },
+  mismatchItem: {
+    backgroundColor: '#FFF3E0',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 8,
+  },
+  mismatchText: {
+    fontSize: 12,
+    color: '#E65100',
+  },
+  modalFooter: {
+    marginTop: 20,
+    alignItems: 'center',
+  },
+  closeModalButton: {
+    backgroundColor: '#FF7800',
+    paddingVertical: 12,
+    paddingHorizontal: 40,
+    borderRadius: 10,
+  },
+  closeModalButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
   },
 });
 
