@@ -286,6 +286,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const [formHeading, setFormHeading] = useState('');
   const [formDescription, setFormDescription] = useState('');
   
+  // ADDED BACK: Estimated Time
   const [estimatedTime, setEstimatedTime] = useState(300);
   const [minTimeThreshold, setMinTimeThreshold] = useState(60);
   const [maxTimeThreshold, setMaxTimeThreshold] = useState(540);
@@ -363,6 +364,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         setSelectedCategory(draftData.selectedCategory || null);
         setIsPublicForm(draftData.isPublicForm || false);
         
+        // ADDED BACK: Load estimated time
         setEstimatedTime(draftData.estimated_completion_time || 300);
         setMinTimeThreshold(draftData.min_time_threshold || Math.max(60, (draftData.estimated_completion_time || 300) - 240));
         setMaxTimeThreshold(draftData.max_time_threshold || (draftData.estimated_completion_time || 300) + 240);
@@ -866,6 +868,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       price: 300,
       user_id: userId,
       
+      // ADDED BACK: Estimated time (visible to creator)
       estimated_completion_time: estimatedTime,
       min_time_threshold: minTime,
       max_time_threshold: maxTime,
@@ -995,6 +998,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       }),
       demographic_filters: isPublicForm ? null : (Object.keys(demographicFilters).length > 0 ? demographicFilters : null),
       
+      // ADDED BACK: Estimated time
       estimated_completion_time: estimatedTime,
       min_time_threshold: minTime,
       max_time_threshold: maxTime,
@@ -1477,8 +1481,33 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             <Text style={styles.errorText}>Please select a category</Text>
           )}
 
-          {/* REMOVED: Quality Validation Settings Section Entirely */}
-          
+          {/* ADDED BACK: Estimated Time Section */}
+          <View style={styles.settingsCard}>
+            <View style={styles.settingsHeader}>
+              <MaterialCommunityIcons name="timer-outline" size={22} color="#FF7800" />
+              <Text style={styles.settingsTitle}>Estimated Completion Time</Text>
+            </View>
+            
+            <Text style={styles.inputLabel}>Time Required (in minutes)</Text>
+            <View style={styles.timeInputContainer}>
+              <TextInput
+                style={styles.timeInput}
+                placeholder="Enter time in minutes"
+                placeholderTextColor="#aaa"
+                keyboardType="numeric"
+                value={(estimatedTime / 60).toString()}
+                onChangeText={(text) => {
+                  const minutes = parseInt(text) || 0;
+                  setEstimatedTime(Math.max(1, minutes) * 60);
+                }}
+              />
+              <Text style={styles.timeUnit}>minutes</Text>
+            </View>
+            <Text style={styles.timeHint}>
+              ⏱️ Estimated completion time: {Math.round(estimatedTime/60)} minutes
+            </Text>
+          </View>
+
           {/* Form Visibility & Filters */}
           <Text style={styles.inputLabel}>Form Visibility & Filters</Text>
           <View style={styles.switchRow}>
@@ -1697,8 +1726,6 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           </View>
 
-          {/* REMOVED: Quality Validation Indicators */}
-
           {/* Question Navigation */}
           {questions.length > 1 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.questionNavigation}>
@@ -1713,29 +1740,19 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     style={[
                       styles.questionNavItem,
                       currentQuestionIndex === index && styles.activeQuestionNavItem,
-                      hasErrors && styles.errorQuestionNavItem,
-                      isDuplicate && styles.duplicateQuestionNavItem,
-                      isAttentionCheck && styles.attentionQuestionNavItem
+                      hasErrors && styles.errorQuestionNavItem
                     ]}
                     onPress={() => setCurrentQuestionIndex(index)}
                   >
                     <Text style={[
                       styles.questionNavText,
                       currentQuestionIndex === index && styles.activeQuestionNavText,
-                      hasErrors && styles.errorQuestionNavText,
-                      isDuplicate && styles.duplicateQuestionNavText,
-                      isAttentionCheck && styles.attentionQuestionNavText
+                      hasErrors && styles.errorQuestionNavText
                     ]}>
-                      {isDuplicate ? 'Dup' : isAttentionCheck ? 'Attn' : `Q${index + 1}`}
+                      Q{index + 1}
                     </Text>
                     {hasErrors && (
                       <View style={styles.questionErrorDot} />
-                    )}
-                    {isDuplicate && (
-                      <MaterialIcons name="content-copy" size={10} color="#2196F3" style={styles.questionNavIcon} />
-                    )}
-                    {isAttentionCheck && (
-                      <MaterialIcons name="psychology" size={10} color="#9C27B0" style={styles.questionNavIcon} />
                     )}
                   </TouchableOpacity>
                 );
@@ -1753,9 +1770,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
               <View style={[
                 styles.questionNumberSquare,
-                validationErrors.questions[currentQuestionIndex] && styles.errorQuestionNumber,
-                questions[currentQuestionIndex]?.isDuplicate && styles.duplicateQuestionNumber,
-                questions[currentQuestionIndex]?.isAttentionCheck && styles.attentionQuestionNumber
+                validationErrors.questions[currentQuestionIndex] && styles.errorQuestionNumber
               ]}>
                 <Text style={styles.questionNumber}>{currentQuestionIndex + 1}</Text>
               </View>
@@ -2167,6 +2182,54 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     paddingTop: 12,
   },
+  // ADDED BACK: Estimated Time Styles
+  settingsCard: {
+    backgroundColor: '#FFF8F1',
+    borderRadius: 10,
+    padding: 16,
+    marginTop: 20,
+    borderWidth: 1,
+    borderColor: '#FFE0C0',
+  },
+  settingsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  settingsTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 10,
+  },
+  timeInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#f9f9f9',
+    marginTop: 8,
+  },
+  timeInput: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 12,
+    color: '#333',
+  },
+  timeUnit: {
+    fontSize: 14,
+    color: '#666',
+    marginLeft: 8,
+  },
+  timeHint: {
+    fontSize: 12,
+    color: '#FF7800',
+    marginTop: 4,
+    marginLeft: 4,
+    fontStyle: 'italic',
+  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2350,16 +2413,6 @@ const styles = StyleSheet.create({
   activeQuestionNavItem: {
     backgroundColor: '#FF7800',
   },
-  duplicateQuestionNavItem: {
-    backgroundColor: '#E3F2FD',
-    borderWidth: 1,
-    borderColor: '#90CAF9',
-  },
-  attentionQuestionNavItem: {
-    backgroundColor: '#F3E5F5',
-    borderWidth: 1,
-    borderColor: '#CE93D8',
-  },
   questionNavText: {
     fontSize: 14,
     color: '#666',
@@ -2367,12 +2420,6 @@ const styles = StyleSheet.create({
   },
   activeQuestionNavText: {
     color: '#fff',
-  },
-  duplicateQuestionNavText: {
-    color: '#2196F3',
-  },
-  attentionQuestionNavText: {
-    color: '#9C27B0',
   },
   questionNavIcon: {
     marginLeft: 4,
@@ -2403,12 +2450,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
-  },
-  duplicateQuestionNumber: {
-    backgroundColor: '#2196F3',
-  },
-  attentionQuestionNumber: {
-    backgroundColor: '#9C27B0',
   },
   questionTitleContainer: {
     flex: 1,

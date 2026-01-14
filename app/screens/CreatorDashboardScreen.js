@@ -28,16 +28,6 @@ const CreatorDashboardScreen = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [userName, setUserName] = useState('');
   const [walletBalance, setWalletBalance] = useState(0);
-  
-  // ✅ NEW: Quality Validation Statistics
-  const [totalEarnings, setTotalEarnings] = useState(0);
-  const [validResponsesCount, setValidResponsesCount] = useState(0);
-  const [rejectedResponsesCount, setRejectedResponsesCount] = useState(0);
-  const [rejectionReasons, setRejectionReasons] = useState({
-    time_validation: 0,
-    attention_check: 0,
-    other: 0
-  });
 
   useEffect(() => {
     if (isFocused) {
@@ -141,84 +131,6 @@ const CreatorDashboardScreen = () => {
     }
   };
 
-  // ✅ NEW: Load Quality Validation Statistics
-  const loadQualityValidationStats = async (userId) => {
-    try {
-      // Get all surveys by this creator
-      const { data: surveys, error: surveysError } = await supabase
-        .from('surveys')
-        .select('id, title')
-        .eq('user_id', userId);
-
-      if (surveysError || !surveys || surveys.length === 0) {
-        setValidResponsesCount(0);
-        setRejectedResponsesCount(0);
-        setTotalEarnings(0);
-        setRejectionReasons({ time_validation: 0, attention_check: 0, other: 0 });
-        return;
-      }
-
-      const surveyIds = surveys.map(s => s.id);
-
-      // Get all responses for these surveys
-      const { data: responses, error: responsesError } = await supabase
-        .from('survey_responses')
-        .select('*')
-        .in('survey_id', surveyIds);
-
-      if (responsesError || !responses) {
-        console.error('Error loading responses:', responsesError);
-        return;
-      }
-
-      // Calculate statistics
-      let validCount = 0;
-      let rejectedCount = 0;
-      let totalEarned = 0;
-      let timeValidationFailed = 0;
-      let attentionCheckFailed = 0;
-      let otherReasons = 0;
-
-      responses.forEach(response => {
-        if (response.is_valid_response === true && response.payment_status === 'paid') {
-          validCount++;
-          totalEarned += response.reward_amount || 0;
-        } else if (response.is_valid_response === false) {
-          rejectedCount++;
-          
-          // Analyze rejection reasons
-          if (response.time_validation_passed === false) {
-            timeValidationFailed++;
-          } else if (response.attention_check_passed === false) {
-            attentionCheckFailed++;
-          } else {
-            otherReasons++;
-          }
-        }
-      });
-
-      setValidResponsesCount(validCount);
-      setRejectedResponsesCount(rejectedCount);
-      setTotalEarnings(totalEarned);
-      setRejectionReasons({
-        time_validation: timeValidationFailed,
-        attention_check: attentionCheckFailed,
-        other: otherReasons
-      });
-
-      console.log('Quality validation stats loaded:', {
-        valid: validCount,
-        rejected: rejectedCount,
-        earnings: totalEarned,
-        timeFailed: timeValidationFailed,
-        attentionFailed: attentionCheckFailed
-      });
-
-    } catch (error) {
-      console.error('Error loading quality validation stats:', error);
-    }
-  };
-
   const loadUserData = async () => {
     try {
       setLoading(true);
@@ -264,9 +176,6 @@ const CreatorDashboardScreen = () => {
       
       // Load survey counts
       await loadUserSurveys(user.id);
-      
-      // ✅ NEW: Load quality validation statistics
-      await loadQualityValidationStats(user.id);
       
     } catch (error) {
       console.error('Error loading user data:', error);
@@ -324,7 +233,6 @@ const CreatorDashboardScreen = () => {
     setRefreshing(true);
     if (currentUser) {
       await loadUserSurveys(currentUser.id);
-      await loadQualityValidationStats(currentUser.id); // ✅ NEW: Refresh stats
     } else {
       await loadUserData();
     }
@@ -373,19 +281,6 @@ const CreatorDashboardScreen = () => {
 
   const handleNavigateToWallet = () => {
     navigation.navigate('WalletScreen', { walletBalance });
-  };
-
-  // ✅ NEW: Navigate to detailed statistics
-  const handleViewDetailedStats = () => {
-    navigation.navigate('PublishedSurveysScreen', { 
-      showStats: true,
-      statsData: {
-        validResponses: validResponsesCount,
-        rejectedResponses: rejectedResponsesCount,
-        totalEarnings: totalEarnings,
-        rejectionReasons: rejectionReasons
-      }
-    });
   };
 
   if (loading && !refreshing) {
@@ -451,69 +346,6 @@ const CreatorDashboardScreen = () => {
           />
         }
       >
-        {/* ✅ NEW: Quality Validation Statistics Card */}
-        <View style={styles.statsCard}>
-          <View style={styles.statsHeader}>
-            <MaterialCommunityIcons name="chart-box" size={22} color="#FF7800" />
-            <Text style={styles.statsTitle}>Quality Validation Stats</Text>
-            <TouchableOpacity onPress={handleViewDetailedStats} style={styles.viewDetailsButton}>
-              <Text style={styles.viewDetailsText}>View Details</Text>
-              <MaterialIcons name="chevron-right" size={16} color="#FF7800" />
-            </TouchableOpacity>
-          </View>
-          
-          <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <MaterialCommunityIcons name="check-circle" size={20} color="#4CAF50" />
-              <Text style={styles.statNumber}>{validResponsesCount}</Text>
-              <Text style={styles.statLabel}>Valid</Text>
-            </View>
-            
-            <View style={styles.statItem}>
-              <MaterialCommunityIcons name="close-circle" size={20} color="#F44336" />
-              <Text style={styles.statNumber}>{rejectedResponsesCount}</Text>
-              <Text style={styles.statLabel}>Rejected</Text>
-            </View>
-            
-            <View style={styles.statItem}>
-              <MaterialCommunityIcons name="currency-inr" size={20} color="#FF9800" />
-              <Text style={styles.statNumber}>Rs {totalEarnings}</Text>
-              <Text style={styles.statLabel}>Earned</Text>
-            </View>
-            
-            <View style={styles.statItem}>
-              <MaterialCommunityIcons name="shield-check" size={20} color="#2196F3" />
-              <Text style={styles.statNumber}>
-                {validResponsesCount + rejectedResponsesCount > 0 
-                  ? Math.round((validResponsesCount / (validResponsesCount + rejectedResponsesCount)) * 100)
-                  : 0}%
-              </Text>
-              <Text style={styles.statLabel}>Success Rate</Text>
-            </View>
-          </View>
-          
-          {/* Rejection Reasons Breakdown */}
-          {(rejectedResponsesCount > 0) && (
-            <View style={styles.rejectionBreakdown}>
-              <Text style={styles.breakdownTitle}>Rejection Reasons:</Text>
-              <View style={styles.reasonRow}>
-                <View style={[styles.reasonBadge, styles.timeBadge]}>
-                  <MaterialIcons name="access-time" size={12} color="#fff" />
-                  <Text style={styles.reasonText}>Time: {rejectionReasons.time_validation}</Text>
-                </View>
-                <View style={[styles.reasonBadge, styles.attentionBadge]}>
-                  <MaterialCommunityIcons name="psychology" size={12} color="#fff" />
-                  <Text style={styles.reasonText}>Attention: {rejectionReasons.attention_check}</Text>
-                </View>
-                <View style={[styles.reasonBadge, styles.otherBadge]}>
-                  <MaterialIcons name="error-outline" size={12} color="#fff" />
-                  <Text style={styles.reasonText}>Other: {rejectionReasons.other}</Text>
-                </View>
-              </View>
-            </View>
-          )}
-        </View>
-
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>My Surveys</Text>
           <Text style={styles.surveyCountNote}>
@@ -749,98 +581,6 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
     marginTop: 10,
   },
-  
-  // ✅ NEW: Statistics Card Styles
-  statsCard: {
-    backgroundColor: '#fff',
-    borderRadius: 15,
-    padding: 16,
-    marginBottom: 20,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  statsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 15,
-  },
-  statsTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
-    marginLeft: 8,
-    flex: 1,
-  },
-  viewDetailsButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  viewDetailsText: {
-    fontSize: 12,
-    color: '#FF7800',
-    fontWeight: '600',
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 15,
-  },
-  statItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  statNumber: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-    marginTop: 4,
-  },
-  statLabel: {
-    fontSize: 11,
-    color: '#666',
-    marginTop: 2,
-  },
-  rejectionBreakdown: {
-    borderTopWidth: 1,
-    borderTopColor: '#f0f0f0',
-    paddingTop: 12,
-  },
-  breakdownTitle: {
-    fontSize: 12,
-    color: '#666',
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  reasonRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  reasonBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  timeBadge: {
-    backgroundColor: '#FF9800',
-  },
-  attentionBadge: {
-    backgroundColor: '#9C27B0',
-  },
-  otherBadge: {
-    backgroundColor: '#757575',
-  },
-  reasonText: {
-    fontSize: 10,
-    color: '#fff',
-    fontWeight: '600',
-    marginLeft: 4,
-  },
-  
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",

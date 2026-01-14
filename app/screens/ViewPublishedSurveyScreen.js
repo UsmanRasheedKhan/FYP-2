@@ -398,34 +398,102 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
             });
           }
 
-          // REORDER QUESTIONS: Add spacing between duplicates
-          const reorderedQuestions = [];
-          const processedDuplicates = new Set();
+          // REORDER QUESTIONS WITH MANDATORY GAP
+          console.log('🔄 Reordering questions with mandatory gap...');
           
-          parsedQuestions.forEach((question, index) => {
-            reorderedQuestions.push(question);
+          // Separate regular and special questions
+          const regularQuestions = parsedQuestions.filter(q => 
+            !q.isDuplicate && !q.isAttentionCheck
+          );
+          const duplicateQuestions = parsedQuestions.filter(q => q.isDuplicate);
+          const attentionCheckQuestions = parsedQuestions.filter(q => q.isAttentionCheck);
+          
+          console.log(`📊 Question counts:`, {
+            total: parsedQuestions.length,
+            regular: regularQuestions.length,
+            duplicates: duplicateQuestions.length,
+            attentionChecks: attentionCheckQuestions.length
+          });
+          
+          const reorderedQuestions = [...regularQuestions];
+          
+          // Insert duplicates with MANDATORY GAP (minimum 2 questions gap)
+          duplicateQuestions.forEach(dupQuestion => {
+            const originalQuestion = regularQuestions.find(q => 
+              String(q.id) === String(dupQuestion.originalQuestionId)
+            );
             
-            // If this is a duplicate question, add some regular questions after it
-            if (question.isDuplicate && !processedDuplicates.has(question.id)) {
-              // Add 2-3 regular questions after duplicate
-              const questionsAfter = parsedQuestions.slice(index + 1);
-              const regularQuestions = questionsAfter.filter(q => !q.isDuplicate && !q.isAttentionCheck);
+            if (originalQuestion) {
+              // Find position of original in reordered array
+              const originalIndex = reorderedQuestions.findIndex(q => 
+                String(q.id) === String(originalQuestion.id)
+              );
               
-              if (regularQuestions.length > 0) {
-                const questionsToAdd = Math.min(2, regularQuestions.length);
-                for (let i = 0; i < questionsToAdd; i++) {
-                  const nextQuestion = regularQuestions[i];
-                  if (nextQuestion && !reorderedQuestions.includes(nextQuestion)) {
-                    reorderedQuestions.push(nextQuestion);
-                  }
-                }
+              if (originalIndex !== -1) {
+                // Calculate insert position with minimum gap
+                const minGap = 2; // Minimum 2 questions gap
+                const insertPosition = Math.min(
+                  reorderedQuestions.length, // Don't exceed array
+                  originalIndex + minGap + 1 // Position after gap
+                );
+                
+                // Insert the duplicate
+                reorderedQuestions.splice(insertPosition, 0, dupQuestion);
+                
+                console.log(`📍 Duplicate inserted:`, {
+                  originalPosition: originalIndex + 1,
+                  duplicatePosition: insertPosition + 1,
+                  gap: insertPosition - originalIndex - 1
+                });
+              } else {
+                // Fallback: insert at the end
+                reorderedQuestions.push(dupQuestion);
               }
-              
-              processedDuplicates.add(question.id);
+            } else {
+              // Original not found in regular questions
+              reorderedQuestions.push(dupQuestion);
             }
           });
-
-          // Remove duplicates from reordered array to avoid duplicates
+          
+          // Insert attention checks with MANDATORY GAP (minimum 3 questions gap)
+          attentionCheckQuestions.forEach(attnQuestion => {
+            const originalQuestion = regularQuestions.find(q => 
+              String(q.id) === String(attnQuestion.originalQuestionId)
+            );
+            
+            if (originalQuestion) {
+              // Find position of original in reordered array
+              const originalIndex = reorderedQuestions.findIndex(q => 
+                String(q.id) === String(originalQuestion.id)
+              );
+              
+              if (originalIndex !== -1) {
+                // Calculate insert position with larger gap for attention checks
+                const minGap = 3; // Minimum 3 questions gap for attention checks
+                const insertPosition = Math.min(
+                  reorderedQuestions.length,
+                  originalIndex + minGap + 1 + Math.floor(Math.random() * 2) // 3-4 gap
+                );
+                
+                // Insert the attention check
+                reorderedQuestions.splice(insertPosition, 0, attnQuestion);
+                
+                console.log(`🎯 Attention check inserted:`, {
+                  originalPosition: originalIndex + 1,
+                  attentionCheckPosition: insertPosition + 1,
+                  gap: insertPosition - originalIndex - 1
+                });
+              } else {
+                // Fallback: insert at the end
+                reorderedQuestions.push(attnQuestion);
+              }
+            } else {
+              // Original not found in regular questions
+              reorderedQuestions.push(attnQuestion);
+            }
+          });
+          
+          // Remove any duplicates from reordered array
           const uniqueQuestions = [];
           const seenIds = new Set();
           
@@ -439,10 +507,15 @@ const ViewPublishedSurveyScreen = ({ navigation, route }) => {
           setSurveyData(data);
           setQuestions(uniqueQuestions);
           
-          console.log('📊 Questions loaded (with spacing):', {
+          console.log('✅ Final question order:', {
             total: uniqueQuestions.length,
-            duplicates: uniqueQuestions.filter(q => q.isDuplicate).length,
-            attentionChecks: uniqueQuestions.filter(q => q.isAttentionCheck).length
+            positions: uniqueQuestions.map((q, i) => ({
+              position: i + 1,
+              id: q.id,
+              isDuplicate: q.isDuplicate,
+              isAttentionCheck: q.isAttentionCheck,
+              originalId: q.originalQuestionId
+            }))
           });
         }
       } catch (error) {
