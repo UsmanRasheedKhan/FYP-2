@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
     StyleSheet,
     View,
@@ -20,7 +20,6 @@ import AskendLogo from "../../assets/images/logo.png";
 import { supabase } from '../../supabaseClient'; 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../config'; 
 
-const GET_USER_API_ENDPOINT = `${SUPABASE_URL}/auth/v1/user`; 
 const LOGIN_API_ENDPOINT = `${SUPABASE_URL}/auth/v1/token?grant_type=password`;
 
 const SignInScreen = ({ navigation }) => {
@@ -28,16 +27,35 @@ const SignInScreen = ({ navigation }) => {
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false); 
     const [isVerifyingLink, setIsVerifyingLink] = useState(false); 
+    const [isCheckingDeepLink, setIsCheckingDeepLink] = useState(true); 
     const [isManualLoading, setIsManualLoading] = useState(false);
-    const [keepLoggedIn, setKeepLoggedIn] = useState(false);
+    
+    const isMounted = useRef(true);
 
-    // Deep Link Verification
+    // Deep Link Verification - OPTIMIZED
     useEffect(() => {
+        isMounted.current = true;
+        
         const handleDeepLinkVerification = async () => {
-            setIsVerifyingLink(true);
-            const initialUrl = await Linking.getInitialURL();
+            try {
+                if (!isMounted.current) return;
+                
+                const initialUrl = await Linking.getInitialURL();
+                
+                if (!initialUrl) {
+                    if (isMounted.current) {
+                        setIsVerifyingLink(false);
+                        setIsCheckingDeepLink(false);
+                    }
+                    return;
+                }
 
-            if (initialUrl) {
+                console.log("Deep link detected:", initialUrl);
+                
+                if (isMounted.current) {
+                    setIsVerifyingLink(true);
+                }
+                
                 const url = new URL(initialUrl);
                 const accessToken = url.searchParams.get('access_token');
                 const refreshToken = url.searchParams.get('refresh_token');
@@ -45,60 +63,72 @@ const SignInScreen = ({ navigation }) => {
 
                 if (accessToken && (type === 'signup' || type === 'recovery')) { 
                     try {
-                        const { data: sessionData, error: setSessionError } = await supabase.auth.setSession({
-                            access_token: accessToken,
-                            refresh_token: refreshToken,
-                        });
-                        
-                        if (setSessionError) {
-                            console.error("Deep Link Set Session Failed:", setSessionError.message);
-                            Alert.alert("Error", "Session verification failed. Please try the link again.");
-                            setIsVerifyingLink(false);
-                            return;
-                        } 
-                        
-                        await AsyncStorage.setItem('@supabase_session', JSON.stringify(sessionData.session));
+                        console.log("Processing link type:", type);
                         
                         if (type === 'recovery') {
-                            Alert.alert("Password Reset", "Please set your new password now.");
-                            navigation.replace('PasswordUpdateScreen', {
-                                accessToken: accessToken, 
-                                refreshToken: refreshToken,
-                            });
-                            setIsVerifyingLink(false);
-                            return;
-                        }
-
-                        const { data: userData, error: userError } = await supabase.auth.getUser();
-
-                        if (userError || !userData || !userData.user) {
-                            console.error("User fetch error after signup:", userError);
-                            setIsVerifyingLink(false);
-                            return;
-                        }
-                        
-                        const userRole = userData.user.user_metadata?.user_role; 
-                        
-                        if (userRole) {
-                            navigation.replace(
-                                userRole === 'creator' ? 'CreatorDashboard' : 'FillerDashboard'
-                            );
+                            console.log("Password reset link detected");
+                            if (isMounted.current) {
+                                Alert.alert(
+                                    "Password Reset", 
+                                    "Please set your new password now."
+                                );
+                                setIsVerifyingLink(false);
+                                setIsCheckingDeepLink(false);
+                                navigation.replace('PasswordUpdateScreen', {
+                                    accessToken: accessToken, 
+                                    refreshToken: refreshToken,
+                                });
+                            }
                             return;
                         }
                         
-                        navigation.replace('ProfileCompletionScreen');
-                         return;
-
+                        if (type === 'signup') {
+                            console.log("Email verification successful");
+                            if (isMounted.current) {
+                                Alert.alert(
+                                    "Email Verified!", 
+                                    "Your email has been successfully verified. Please log in to continue.",
+                                    [
+                                        {
+                                            text: "OK",
+                                            onPress: () => {
+                                                setIsVerifyingLink(false);
+                                                setIsCheckingDeepLink(false);
+                                            }
+                                        }
+                                    ]
+                                );
+                            }
+                            return;
+                        }
+                        
                     } catch (error) {
                         console.error("Deep Link Error:", error);
+                        if (isMounted.current) {
+                            Alert.alert("Error", "Failed to process the link.");
+                            setIsVerifyingLink(false);
+                            setIsCheckingDeepLink(false);
+                        }
                     }
-                } 
+                } else {
+                    console.log("Not a verification link or missing token");
+                    if (isMounted.current) {
+                        setIsVerifyingLink(false);
+                        setIsCheckingDeepLink(false);
+                    }
+                }
+            } catch (error) {
+                console.error("Deep Link Check Error:", error);
+                if (isMounted.current) {
+                    setIsVerifyingLink(false);
+                    setIsCheckingDeepLink(false);
+                }
             }
-            setIsVerifyingLink(false);
         };
         
         const subscription = Linking.addEventListener('url', ({ url }) => {
-            if (url) {
+            if (url && isMounted.current) {
+                console.log("URL event received:", url);
                 handleDeepLinkVerification();
             }
         });
@@ -106,12 +136,13 @@ const SignInScreen = ({ navigation }) => {
         handleDeepLinkVerification();
         
         return () => {
+            isMounted.current = false;
             subscription.remove();
         };
 
     }, [navigation]); 
 
-    // Manual Login
+    // Manual Login - SECURE VERSION
     async function signInWithEmail() {
         if (!email.trim() || !password) {
             Alert.alert('Error', 'Please enter both email and password.');
@@ -129,7 +160,7 @@ const SignInScreen = ({ navigation }) => {
                 },
                 body: JSON.stringify({ 
                     email: email.trim(), 
-                    password: password.trim()
+                    password: password // DON'T trim password
                 }),
             });
 
@@ -138,63 +169,107 @@ const SignInScreen = ({ navigation }) => {
             if (result.error_description || !response.ok) {
                 let errorMessage = result.error_description || 'Login failed. Please check your credentials.';
                 Alert.alert("Login Failed", errorMessage);
-                
-            } else {
-                const user = result.user; 
-                
-                if (user) {
-                    const sessionObject = {
-                        access_token: result.access_token,
-                        refresh_token: result.refresh_token,
-                        expires_in: result.expires_in,
-                        expires_at: result.expires_at,
-                        user: result.user,
-                    };
-                    await AsyncStorage.setItem('@supabase_session', JSON.stringify(sessionObject)); 
-                    
-                    const { error: setSessionError, data: sessionData } = await supabase.auth.setSession({
-                        access_token: result.access_token,
-                        refresh_token: result.refresh_token,
-                    });
-                    
-                    if (setSessionError) {
-                        console.error("Set Session Failed:", setSessionError.message);
-                        Alert.alert("Session Error", "Could not synchronize session data.");
-                        setIsManualLoading(false);
-                        return;
-                    } else if (sessionData && sessionData.session) {
-                        await AsyncStorage.setItem('@supabase_session', JSON.stringify(sessionData.session));
-                    }
-
-                    const userRole = user.user_metadata?.user_role; 
-                    
-                    if (userRole) {
-                        await AsyncStorage.setItem('userRole', userRole);
-                        navigation.replace(
-                            userRole === 'creator' ? 'CreatorDashboard' : 'FillerDashboard'
-                        ); 
-                    } else {
-                        navigation.replace('ProfileCompletionScreen');
-                    }
-                } else {
-                    Alert.alert("Login Failed", "Could not retrieve user session after signing in.");
-                }
+                setIsManualLoading(false);
+                return;
             }
+            
+            // 🔒 SECURITY CHECK: Verify user exists
+            if (!result.user || !result.access_token) {
+                Alert.alert("Login Failed", "Invalid response from server.");
+                setIsManualLoading(false);
+                return;
+            }
+
+            const user = result.user; 
+            
+            // 🔒 SECURITY CHECK: Try to set session in supabase client
+            // Ye fail hona nahi chahiye, agar fail ho to login fail karo
+            let sessionError = null;
+            
+            try {
+                console.log("Setting session in Supabase client...");
+                
+                const { error: setSessionError } = await supabase.auth.setSession({
+                    access_token: result.access_token,
+                    refresh_token: result.refresh_token,
+                });
+                
+                if (setSessionError) {
+                    console.error("❌ Set Session Failed:", setSessionError.message);
+                    sessionError = setSessionError;
+                } else {
+                    console.log("✅ Session set successfully");
+                }
+                
+            } catch (sessionErr) {
+                console.error("❌ Set Session Exception:", sessionErr);
+                sessionError = sessionErr;
+            }
+            
+            // 🔒 SECURITY: If session setup failed, DO NOT proceed
+            if (sessionError) {
+                Alert.alert(
+                    "Login Failed", 
+                    "Could not establish secure session. Please try again.",
+                    [{ text: "OK" }]
+                );
+                setIsManualLoading(false);
+                return;
+            }
+            
+            // 🔒 Only proceed if session is properly set
+            console.log("✅ All security checks passed. Saving session...");
+            
+            // Store session in AsyncStorage as backup
+            const sessionToStore = {
+                access_token: result.access_token,
+                refresh_token: result.refresh_token,
+                expires_in: result.expires_in,
+                expires_at: result.expires_at,
+                user: result.user,
+            };
+            await AsyncStorage.setItem('@supabase_session', JSON.stringify(sessionToStore));
+            
+            // Get user role and navigate
+            const userRole = user.user_metadata?.user_role; 
+            
+            if (userRole) {
+                await AsyncStorage.setItem('userRole', userRole);
+                navigation.replace(
+                    userRole === 'creator' ? 'CreatorDashboard' : 'FillerDashboard'
+                ); 
+            } else {
+                // No role found - send to ProfileCompletion
+                navigation.replace('ProfileCompletionScreen', {
+                    userId: user.id,
+                    email: user.email,
+                    from: 'signin'
+                });
+            }
+            
         } catch (error) {
             console.error("Sign In Network Error:", error);
             Alert.alert('Sign In Failed', 'Could not connect to the server. Please check your internet connection.');
+            setIsManualLoading(false);
         }
-
-        setIsManualLoading(false);
     }
 
-    const isLoading = isManualLoading || isVerifyingLink;
+    const isLoading = isManualLoading;
 
     if (isVerifyingLink) {
         return (
             <View style={[styles.container, styles.loadingOverlay]}>
                 <ActivityIndicator size="large" color="#FF8C00" />
                 <Text style={styles.loadingText}>Verifying secure link...</Text>
+            </View>
+        );
+    }
+
+    if (isCheckingDeepLink) {
+        return (
+            <View style={[styles.container, styles.loadingOverlay]}>
+                <ActivityIndicator size="large" color="#FF8C00" />
+                <Text style={styles.loadingText}>Loading...</Text>
             </View>
         );
     }
@@ -229,7 +304,8 @@ const SignInScreen = ({ navigation }) => {
                     keyboardType="email-address"
                     value={email}
                     onChangeText={setEmail}
-                    editable={!isLoading}
+                    selectTextOnFocus={true}
+                    autoFocus={false}
                 />
 
                 <View style={styles.passwordWrapper}>
@@ -240,12 +316,11 @@ const SignInScreen = ({ navigation }) => {
                         secureTextEntry={!showPassword}
                         value={password}
                         onChangeText={setPassword}
-                        editable={!isLoading}
+                        selectTextOnFocus={true}
                     />
                     <TouchableOpacity
                         style={styles.eyeIcon}
                         onPress={() => setShowPassword(!showPassword)}
-                        disabled={isLoading}
                     >
                         <Ionicons 
                             name={showPassword ? "eye" : "eye-off"} 
@@ -256,22 +331,8 @@ const SignInScreen = ({ navigation }) => {
                 </View>
 
                 <View style={styles.row}>
-                    <TouchableOpacity
-                        style={styles.checkboxContainer}
-                        onPress={() => setKeepLoggedIn(!keepLoggedIn)}
-                        disabled={isLoading}
-                    >
-                        <View
-                            style={[styles.checkbox, keepLoggedIn && styles.checkboxActive]}
-                        >
-                            {keepLoggedIn && <Text style={styles.checkmark}>✓</Text>}
-                        </View>
-                        <Text style={styles.checkboxLabel}>Keep me logged in</Text>
-                    </TouchableOpacity>
-
                     <TouchableOpacity 
                         onPress={() => navigation.navigate('ForgotPasswordScreen')} 
-                        disabled={isLoading}
                     >
                         <Text style={styles.forgotPassword}>Forgot Password?</Text>
                     </TouchableOpacity>
@@ -294,11 +355,13 @@ const SignInScreen = ({ navigation }) => {
                     </LinearGradient>
                 </TouchableOpacity>
 
+                {/* ✅ Sign Up Link - Sirf yahi hai ab */}
                 <View style={styles.signupContainer}>
                     <Text style={styles.signupText}>Don't have an account?</Text>
                     <TouchableOpacity
-                        onPress={() => navigation.navigate("RoleSelection")}
-                        disabled={isLoading}
+                        onPress={() => navigation.navigate("RoleSelection", {
+                            signInMethod: 'email'
+                        })}
                     >
                         <Text style={styles.signupLink}> Sign up</Text>
                     </TouchableOpacity>
@@ -431,37 +494,9 @@ input: {
 },
 row: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     alignItems: "center",
     marginBottom: 15, 
-},
-checkboxContainer: { 
-    flexDirection: "row", 
-    alignItems: "center" 
-},
-checkbox: {
-    width: 20,
-    height: 20,
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 4,
-    marginRight: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#fff",
-},
-checkboxActive: { 
-    backgroundColor: "#FF8C00", 
-    borderColor: "#FF8C00" 
-},
-checkmark: { 
-    color: "#fff", 
-    fontSize: 14, 
-    fontWeight: "bold" 
-},
-checkboxLabel: { 
-    fontSize: 14, 
-    color: "#666" 
 },
 forgotPassword: { 
     fontSize: 14, 
@@ -470,7 +505,7 @@ forgotPassword: {
 },
 buttonWrapper: { 
     borderRadius: 10, 
-    marginBottom: 20,
+    marginBottom: 20, // Increased margin
     elevation: 3 
 },
 gradientButton: { 

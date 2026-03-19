@@ -105,17 +105,16 @@ const SignUpScreen = ({ navigation, route }) => {
     
     const validatePassword = (p) => {
         const MAX_LENGTH = 128; 
-        const trimmedPassword = p.trim();
-
-        if (!trimmedPassword) {
+        // FIX: Don't trim password to preserve intentional spaces
+        if (!p) {
             return "Password is required.";
         }
 
-        if (trimmedPassword.length > MAX_LENGTH) {
+        if (p.length > MAX_LENGTH) {
             return `Password cannot exceed ${MAX_LENGTH} characters.`;
         }
 
-        const lowerPassword = trimmedPassword.toLowerCase();
+        const lowerPassword = p.toLowerCase();
         const isBlacklisted = PROFANITY_BLACKLIST.some(word => lowerPassword.includes(word));
         if (isBlacklisted) {
             return "Avoid very common or weak passwords.";
@@ -132,7 +131,8 @@ const SignUpScreen = ({ navigation, route }) => {
                 uppercase: /[A-Z]/.test(p),
                 lowercase: /[a-z]/.test(p),
                 number: /[0-9]/.test(p),
-                symbol: /[!@#$%^&*\.]/.test(p), 
+                // FIX: Fixed symbol regex - dot now works correctly
+                symbol: /[!@#$%^&*.]/.test(p), 
             });
         };
         checkPasswordStrength(password);
@@ -234,10 +234,11 @@ const SignUpScreen = ({ navigation, route }) => {
             return ""; // Phone number is optional
         }
         
-        const phoneRegex = /^03[0-46]\d{8}$/; 
+        // FIX: Updated regex to accept ALL Pakistani mobile prefixes (030-039)
+        const phoneRegex = /^03[0-9]{9}$/; 
         
         if (!phoneRegex.test(trimmedNumber)) { 
-            return "Must be 11 digits (e.g., 03XXXXXXXXX) and start with 030, 031, 032, 033, 034, or 036."; 
+            return "Must be 11 digits (e.g., 03XXXXXXXXX) and start with 03 (all prefixes accepted)."; 
         }
         return "";
     };
@@ -438,7 +439,7 @@ const SignUpScreen = ({ navigation, route }) => {
                     {/* Full Name Input */}
                     <TextInput
                         style={[styles.input, fullNameError && styles.inputError]}
-                        placeholder="Full Name (e.g., John Doe)"
+                        placeholder="Full Name"
                         placeholderTextColor="#999"
                         autoCapitalize="words"
                         value={fullName}
@@ -529,7 +530,7 @@ const SignUpScreen = ({ navigation, route }) => {
                     />
                     {phoneNumberError ? <Text style={styles.errorText}>{phoneNumberError}</Text> : null}
 
-                    {/* Terms & Conditions Checkbox */}
+                    {/* Terms & Conditions Checkbox - FIXED: Larger touch area */}
                     <View style={styles.termsContainer}>
                         <TouchableOpacity 
                             style={styles.checkboxTouchArea} 
@@ -586,7 +587,10 @@ const SignUpScreen = ({ navigation, route }) => {
                     </View>
 
                     {/* Google Icon (Social Login) */}
-                    <TouchableOpacity style={styles.socialButton}>
+                    <TouchableOpacity 
+                        style={styles.socialButton}
+                        onPress={() => Alert.alert("Coming Soon", "Google Sign-In will be available soon!")}
+                    >
                         <Image
                             source={{ uri: "https://img.icons8.com/color/48/000000/google-logo.png" }}
                             style={styles.socialIcon}
@@ -636,6 +640,29 @@ const styles = StyleSheet.create({
         top: -310,
         right: -110,
         opacity: 0.25,
+        zIndex: 1,
+    },
+    // FIX: Added bottom shapes
+    bottomShape1: {
+        position: "absolute",
+        width: 250,
+        height: 250,
+        borderRadius: 125,
+        backgroundColor: "#FF7E1D",
+        bottom: -100,
+        left: -100,
+        opacity: 0.2,
+        zIndex: 1,
+    },
+    bottomShape2: {
+        position: "absolute",
+        width: 350,
+        height: 350,
+        borderRadius: 175,
+        backgroundColor: "#E2BE09",
+        bottom: -150,
+        right: -120,
+        opacity: 0.15,
         zIndex: 1,
     },
     content: { 
@@ -745,20 +772,26 @@ const styles = StyleSheet.create({
     },
     termsContainer: {
         flexDirection: "row",
-        alignItems: "flex-start",
+        alignItems: "center",  // FIX: Changed from flex-start to center
         marginBottom: 15,
         paddingRight: 10,
+        minHeight: 44, // FIX: Added minimum height for better touch
     },
+    // FIX: Improved checkbox touch area
     checkboxTouchArea: { 
-        paddingRight: 10, 
-        paddingVertical: 3 
+        padding: 12,  // FIX: Increased padding for larger touch area
+        marginRight: 5,
+        minWidth: 44,  // FIX: Minimum touch target size
+        minHeight: 44, // FIX: Minimum touch target size
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     checkbox: {
-        width: 20,
-        height: 20,
-        borderWidth: 1,
+        width: 22,  // FIX: Slightly larger checkbox
+        height: 22, // FIX: Slightly larger checkbox
+        borderWidth: 2, // FIX: Slightly thicker border
         borderColor: "#ccc",
-        borderRadius: 4,
+        borderRadius: 5, // FIX: Slightly more rounded
         justifyContent: "center",
         alignItems: "center",
         backgroundColor: "#fff",
@@ -772,14 +805,14 @@ const styles = StyleSheet.create({
     },
     checkmark: { 
         color: "#fff", 
-        fontSize: 14, 
+        fontSize: 16, // FIX: Slightly larger checkmark
         fontWeight: "bold" 
     },
     termsText: { 
         flex: 1, 
         fontSize: 14, 
         color: "#666", 
-        marginTop: 1 
+        marginLeft: 5, // FIX: Added margin instead of relying on padding
     },
     termsLink: { 
         color: "#FF8C00", 

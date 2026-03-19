@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -20,8 +20,23 @@ const ForgotPasswordScreen = ({ navigation }) => {
     const [emailError, setEmailError] = useState('');
     const [statusMessage, setStatusMessage] = useState('');
     const [isSendingOtp, setIsSendingOtp] = useState(false);
+    // 🔥 NEW: Cooldown state
+    const [cooldown, setCooldown] = useState(0);
 
     const isBusy = isSendingOtp;
+
+    // 🔥 NEW: Cooldown timer effect
+    useEffect(() => {
+        let timer;
+        if (cooldown > 0) {
+            timer = setTimeout(() => {
+                setCooldown(cooldown - 1);
+            }, 1000);
+        }
+        return () => {
+            if (timer) clearTimeout(timer);
+        };
+    }, [cooldown]);
 
     const normalizedEmail = () => email.trim().toLowerCase();
 
@@ -40,6 +55,15 @@ const ForgotPasswordScreen = ({ navigation }) => {
     };
 
     const handleSendOtp = async () => {
+        // 🔥 NEW: Cooldown check
+        if (cooldown > 0) {
+            Alert.alert(
+                "Please Wait", 
+                `Try again in ${cooldown} seconds`
+            );
+            return;
+        }
+
         if (!validateEmail()) {
             return;
         }
@@ -60,6 +84,9 @@ const ForgotPasswordScreen = ({ navigation }) => {
             }
 
             setStatusMessage('OTP sent! Check your email for the 6-digit code.');
+            
+            // 🔥 NEW: Set 60 second cooldown
+            setCooldown(60);
 
             navigation.navigate('OtpVerification', {
                 email: normalizedEmail(),
@@ -72,24 +99,20 @@ const ForgotPasswordScreen = ({ navigation }) => {
             setIsSendingOtp(false);
         }
     };
-    // ----------------------------------------------------
-    // 🎨 RENDER UI (Matching your reference image)
-    // ----------------------------------------------------
+    
     return (
         <SafeAreaView style={styles.safeArea}>
             <KeyboardAvoidingView 
                 style={styles.keyboardAvoidingView}
                 behavior={Platform.OS === "ios" ? "padding" : "height"}
             >
-                {/* Background Gradient / Color */}
                 <LinearGradient
-                    colors={['#FF7E1D', '#FFD464']} // Matching your background gradient
+                    colors={['#FF7E1D', '#FFD464']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.backgroundGradient}
                 >
                     <View style={styles.card}>
-                        {/* Mail Icon */}
                         <LinearGradient
                             colors={['#FF7E1D', '#FFD464']}
                             start={{ x: 0, y: 0 }}
@@ -97,10 +120,6 @@ const ForgotPasswordScreen = ({ navigation }) => {
                             style={styles.iconCircle}
                         >
                             <MaterialIcons name="email" size={50} color="#fff" />
-                            {/* Checkmark overlay for completed state if needed */}
-                            {/* <View style={styles.checkmarkOverlay}>
-                                <MaterialIcons name="check-circle" size={24} color="#4CAF50" />
-                            </View> */}
                         </LinearGradient>
 
                         <Text style={styles.title}>Forgot Password?</Text>
@@ -130,23 +149,24 @@ const ForgotPasswordScreen = ({ navigation }) => {
                         <TouchableOpacity 
                             onPress={handleSendOtp} 
                             style={styles.sendButtonContainer}
-                            disabled={isSendingOtp}
+                            disabled={isSendingOtp || cooldown > 0} // 🔥 Disable during cooldown
                         >
                             <LinearGradient
                                 colors={['#FFD464', '#FF7E1D']}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 1 }}
-                                style={[styles.sendButtonGradient, isSendingOtp && { opacity: 0.6 }]}
+                                style={[styles.sendButtonGradient, (isSendingOtp || cooldown > 0) && { opacity: 0.6 }]}
                             >
                                 {isSendingOtp ? (
                                     <ActivityIndicator color="#fff" size="small" />
                                 ) : (
-                                    <Text style={styles.sendButtonText}>Send OTP</Text>
+                                    <Text style={styles.sendButtonText}>
+                                        {cooldown > 0 ? `Resend in ${cooldown}s` : 'Send OTP'} {/* 🔥 Show countdown */}
+                                    </Text>
                                 )}
                             </LinearGradient>
                         </TouchableOpacity>
 
-                        {/* Back to Sign In */}
                         <TouchableOpacity 
                             onPress={() => navigation.goBack()} 
                             style={styles.backButton}
@@ -163,14 +183,10 @@ const ForgotPasswordScreen = ({ navigation }) => {
     );
 };
 
-// ----------------------------------------------------
-// 🎨 STYLES (Matching your reference image)
-// ----------------------------------------------------
-
 const styles = StyleSheet.create({
     safeArea: {
         flex: 1,
-        backgroundColor: '#FCF3E7', // Main background if gradient doesn't cover fully
+        backgroundColor: '#FCF3E7',
     },
     keyboardAvoidingView: {
         flex: 1,
@@ -182,14 +198,14 @@ const styles = StyleSheet.create({
         padding: 20,
     },
     card: {
-        width: '90%', // Increased width slightly
+        width: '90%',
         maxWidth: 400,
         backgroundColor: '#fff',
-        borderRadius: 30, // More rounded corners
+        borderRadius: 30,
         padding: 30,
         alignItems: 'center',
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 5 }, // Stronger shadow
+        shadowOffset: { width: 0, height: 5 },
         shadowOpacity: 0.15,
         shadowRadius: 15,
         elevation: 10,
@@ -201,24 +217,12 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 25,
-        shadowColor: '#FF7E1D', // Shadow for the icon circle
+        shadowColor: '#FF7E1D',
         shadowOffset: { width: 0, height: 5 },
         shadowOpacity: 0.3,
         shadowRadius: 8,
         elevation: 8,
     },
-    // checkmarkOverlay: { // Optional: For a checkmark on success
-    //     position: 'absolute',
-    //     bottom: -5,
-    //     right: -5,
-    //     backgroundColor: '#fff',
-    //     borderRadius: 15,
-    //     padding: 2,
-    //     shadowColor: '#000',
-    //     shadowOffset: { width: 0, height: 1 },
-    //     shadowOpacity: 0.2,
-    //     shadowRadius: 2,
-    // },
     title: {
         fontSize: 26,
         fontWeight: 'bold',
@@ -235,21 +239,21 @@ const styles = StyleSheet.create({
     inputLabel: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#555', 
-        alignSelf: 'flex-start', // Align to left
+        color: '#555',
+        alignSelf: 'flex-start',
         marginBottom: 8,
         marginTop: 15,
     },
     textInput: {
         width: '100%',
         height: 50,
-        backgroundColor: '#f0f0f0', // Lighter background for input
+        backgroundColor: '#f0f0f0',
         borderRadius: 12,
         paddingHorizontal: 15,
         fontSize: 16,
         color: '#333',
-        borderWidth: 1, 
-        borderColor: '#e0e0e0', // Subtle border
+        borderWidth: 1,
+        borderColor: '#e0e0e0',
     },
     inputErrorBorder: {
         borderColor: '#FF3B30',

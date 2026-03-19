@@ -1,4 +1,3 @@
-// ...existing code...
 import React, { useState } from "react";
 import {
     StyleSheet,
@@ -12,6 +11,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { FontAwesome5, MaterialIcons } from '@expo/vector-icons'; 
+import { supabase } from '../../supabaseClient'; // Make sure this import exists
 
 // --- CONFIG (kept for reference)
 const SUPABASE_URL = 'https://oyavjqycsjfcnzlshdsu.supabase.co';
@@ -56,9 +56,8 @@ const RoleCard = ({ title, description, iconName, role, onPress, isSelected }) =
     );
 };
 
-
-const RoleSelectionScreen = ({ navigation }) => {
-    
+const RoleSelectionScreen = ({ navigation, route }) => {
+    const { signInMethod } = route.params || { signInMethod: 'email' }; // 🔥 Get sign-in method
     const [selectedRole, setSelectedRole] = useState(null);
     const [loading, setLoading] = useState(false);
 
@@ -72,12 +71,36 @@ const RoleSelectionScreen = ({ navigation }) => {
         navigation.navigate("SignUp", { userRole: selectedRole });
     };
 
-    // Google button intentionally disabled — show info alert instead
-    const handleGoogleSignUp = () => {
-        if (!selectedRole) return Alert.alert("Error", "Please select a role first.");
-        Alert.alert("Disabled", "Google sign-in is disabled for now.");
-    };
+    // 🔥 NEW: Google Sign-up Handler
+    const handleGoogleSignUp = async () => {
+        if (!selectedRole) {
+            Alert.alert("Error", "Please select a role first.");
+            return;
+        }
 
+        setLoading(true);
+
+        try {
+            const { data, error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: 'com.askend://home',
+                    data: {
+                        user_role: selectedRole // 🔥 Role metadata mein bhejo
+                    }
+                }
+            });
+
+            if (error) {
+                Alert.alert("Error", error.message);
+                setLoading(false);
+            }
+            // Note: Redirect hoga, isliye loading false nahi karenge
+        } catch (error) {
+            Alert.alert("Error", "Failed to sign in with Google.");
+            setLoading(false);
+        }
+    };
 
     return (
         <LinearGradient
@@ -129,9 +152,9 @@ const RoleSelectionScreen = ({ navigation }) => {
 
                     {/* --- 2. SIGN UP OPTIONS (Conditional) --- */}
                     {selectedRole && (
+                        
                         <View style={styles.signUpOptionsContainer}>
-                            
-                            {/* Primary Button (Continue to Sign Up) */}
+                            {/* Email Sign Up Button */}
                             <TouchableOpacity 
                                 onPress={handleEmailSignUp} 
                                 disabled={loading}
@@ -150,26 +173,38 @@ const RoleSelectionScreen = ({ navigation }) => {
                                 </LinearGradient>
                             </TouchableOpacity>
 
-                            {/* Separator for Social Login */}
-                            <View style={styles.separatorContainer}>
-                                <View style={styles.separatorLine} />
-                                <Text style={styles.separatorText}>or continue with</Text> 
-                                <View style={styles.separatorLine} />
-                            </View>
+                            {/* 🔥 ONLY SHOW GOOGLE BUTTON IF signInMethod IS 'google' */}
+                            {signInMethod === 'google' && (
+                                <>
+                                    {/* Separator for Social Login */}
+                                    <View style={styles.separatorContainer}>
+                                        <View style={styles.separatorLine} />
+                                        <Text style={styles.separatorText}>or continue with</Text> 
+                                        <View style={styles.separatorLine} />
+                                    </View>
 
-                            {/* Google Button (rendered but disabled) */}
-                            <TouchableOpacity 
-                                onPress={handleGoogleSignUp} 
-                                style={styles.socialButton}
-                                activeOpacity={0.8}
-                            >
-                                <Image
-                                    source={{ uri: "https://img.icons8.com/color/48/000000/google-logo.png" }}
-                                    style={styles.socialIcon}
-                                />
-                            </TouchableOpacity>
+                                    {/* Google Button - NOW ENABLED */}
+                                    <TouchableOpacity 
+                                        onPress={handleGoogleSignUp} 
+                                        style={styles.socialButton}
+                                        activeOpacity={0.8}
+                                        disabled={loading}
+                                    >
+                                        <Image
+                                            source={{ uri: "https://img.icons8.com/color/48/000000/google-logo.png" }}
+                                            style={styles.socialIcon}
+                                        />
+                                    </TouchableOpacity>
+                                </>
+                            )}
                         </View>
                     )}
+
+                {selectedRole && (
+                    <Text style={{ color: '#000000ff', fontSize: 14, textAlign: 'center', marginTop: 10, backgroundColor: 'rgba(193, 193, 194, 1)', padding: 8, borderRadius: 10 }}>
+                        You have selected the <Text style={{ fontWeight: 'bold' }}>{selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1)}</Text> role. It can be changed later in settings.
+                    </Text>
+                )}
 
                 </View>
             </ScrollView>
@@ -178,7 +213,7 @@ const RoleSelectionScreen = ({ navigation }) => {
 };
 
 // ----------------------------------------------------
-// 🎨 STYLES
+// 🎨 STYLES (Same as before, no changes)
 // ----------------------------------------------------
 
 const styles = StyleSheet.create({
@@ -359,4 +394,3 @@ const styles = StyleSheet.create({
 });
 
 export default RoleSelectionScreen;
-// ...existing code...

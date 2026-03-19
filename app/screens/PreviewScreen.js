@@ -16,6 +16,52 @@ import { MaterialIcons, MaterialCommunityIcons, FontAwesome } from '@expo/vector
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 
+// ==================== FIXED: OPTIONS PRESERVATION FUNCTION ====================
+const preserveOptionsArray = (options) => {
+  if (!options) return [];
+  
+  // If it's already an array, preserve it exactly including empty strings
+  if (Array.isArray(options)) {
+    return options.map(opt => opt === null || opt === undefined ? '' : String(opt));
+  }
+  
+  // If it's an object, convert to array preserving indices
+  if (typeof options === 'object') {
+    const optionsObj = options;
+    // Find the highest numeric index
+    const numericKeys = Object.keys(optionsObj)
+      .map(key => parseInt(key))
+      .filter(key => !isNaN(key));
+    
+    if (numericKeys.length === 0) return [];
+    
+    const maxIndex = Math.max(...numericKeys);
+    const result = new Array(maxIndex + 1).fill('');
+    
+    // Fill in existing values
+    Object.entries(optionsObj).forEach(([key, value]) => {
+      const index = parseInt(key);
+      if (!isNaN(index) && index <= maxIndex) {
+        result[index] = value === null || value === undefined ? '' : String(value);
+      }
+    });
+    
+    return result;
+  }
+  
+  // If it's a string, try to parse JSON
+  if (typeof options === 'string') {
+    try {
+      const parsed = JSON.parse(options);
+      return preserveOptionsArray(parsed);
+    } catch (e) {
+      return [options];
+    }
+  }
+  
+  return [];
+};
+
 // --- Small visual helpers ---
 const RadioVisual = ({ selected }) => (
     <View style={[styles.visualCircle, selected && styles.visualCircleSelected]}>
@@ -106,19 +152,16 @@ const renderQuestion = (question, index) => {
     const questionNumber = `Q${index + 1}`;
     const { questionType, questionText, options, isRequired, media } = question || {};
 
-    let actualOptions = [];
-    if (options) {
-        if (Array.isArray(options)) {
-            actualOptions = options;
-        } else if (typeof options === 'object') {
-            actualOptions = Object.values(options);
-        }
-    }
+    // FIXED: Preserve options exactly as they are in the data
+    let actualOptions = preserveOptionsArray(options);
     
-    if (!actualOptions || actualOptions.length === 0) {
-        if (questionType === 'multiple_choice' || questionType === 'checkboxes' || questionType === 'dropdown') {
-            actualOptions = ["Option 1", "Option 2", "Option 3"];
-        }
+    // For display purposes, filter out empty options but keep at least one for visual
+    let displayOptions = actualOptions.filter(opt => opt && opt.trim() !== '');
+    if (displayOptions.length === 0 && actualOptions.length > 0) {
+        // If all options are empty, show placeholders
+        displayOptions = actualOptions.map((_, i) => `Option ${i + 1}`);
+    } else if (displayOptions.length === 0) {
+        displayOptions = ["Option 1", "Option 2", "Option 3"];
     }
 
     const mediaNode = media ? (
@@ -165,8 +208,8 @@ const renderQuestion = (question, index) => {
         case 'radio_choice': 
             content = (
                 <View style={styles.optionsContainer}>
-                    {actualOptions.map((option, optIndex) => (
-                        <View key={optIndex} style={[styles.optionRow, optIndex === actualOptions.length - 1 && styles.lastOptionRow]}>
+                    {displayOptions.map((option, optIndex) => (
+                        <View key={optIndex} style={[styles.optionRow, optIndex === displayOptions.length - 1 && styles.lastOptionRow]}>
                             <RadioVisual selected={index === 0 && optIndex === 0} />
                             <Text style={styles.optionText}>{option}</Text>
                         </View>
@@ -178,8 +221,8 @@ const renderQuestion = (question, index) => {
         case 'checkboxes':
             content = (
                 <View style={styles.optionsContainer}>
-                    {actualOptions.map((option, optIndex) => (
-                        <View key={optIndex} style={[styles.optionRow, optIndex === actualOptions.length - 1 && styles.lastOptionRow]}>
+                    {displayOptions.map((option, optIndex) => (
+                        <View key={optIndex} style={[styles.optionRow, optIndex === displayOptions.length - 1 && styles.lastOptionRow]}>
                             <CheckboxVisual checked={index === 1 && optIndex < 3} />
                             <Text style={styles.optionText}>{option}</Text>
                         </View>
@@ -332,14 +375,34 @@ const renderQuestion = (question, index) => {
 const PreviewScreen = ({ navigation, route }) => {
     const formData = route.params?.formData || {};
 
-    // ✅ FIX: Safe extraction with defaults
+    // FIX: Safe extraction with defaults
     const formHeading = formData?.formHeading || "Untitled Survey";
     const formDescription = formData?.formDescription || "No description provided";
     
-    // ✅ FIX: Ensure questions is always an array
-    const questions = Array.isArray(formData?.questions) ? formData.questions : [];
+    // FIX: Ensure questions is always an array and preserve options
+    const rawQuestions = Array.isArray(formData?.questions) ? formData.questions : [];
     
-    // ✅ Get draft ID from formData
+    // FIX: Preserve options in all questions
+    const questions = rawQuestions.map(q => {
+        if (!q) return q;
+        
+        // Preserve options array structure
+        let preservedOptions = [];
+        if (q.options) {
+            if (Array.isArray(q.options)) {
+                preservedOptions = q.options.map(opt => opt || '');
+            } else if (typeof q.options === 'object') {
+                preservedOptions = preserveOptionsArray(q.options);
+            }
+        }
+        
+        return {
+            ...q,
+            options: preservedOptions
+        };
+    });
+    
+    // Get draft ID from formData
     const draftId = formData.id || formData.draftId;
 
     // Debug
@@ -348,8 +411,19 @@ const PreviewScreen = ({ navigation, route }) => {
             console.log('Preview screen received form data:', formData);
             console.log('Draft ID:', draftId);
             console.log('Questions count:', questions.length);
+            
+            // Log options to verify preservation
+            questions.forEach((q, idx) => {
+                if (['multiple_choice', 'checkboxes', 'dropdown'].includes(q?.questionType)) {
+                    console.log(`Q${idx + 1} options in preview:`, {
+                        count: q?.options?.length,
+                        emptyCount: q?.options?.filter(o => !o || o.trim() === '')?.length,
+                        options: q?.options
+                    });
+                }
+            });
         }
-    }, [formData]);
+    }, [formData, questions]);
 
     if (!formData || Object.keys(formData).length === 0) {
         return (
@@ -367,16 +441,81 @@ const PreviewScreen = ({ navigation, route }) => {
     }
 
     const handleEditSurvey = () => {
-        navigation.goBack();
+        console.log('Navigating back to edit survey with draftId:', draftId);
+        
+        navigation.navigate('CreateNewSurvey', { 
+            draftData: {
+                ...formData,
+                id: draftId,
+                questions: questions // Pass preserved questions back
+            }
+        });
     };
 
     const handlePublishSurvey = () => {
-        console.log('Navigating to ChoosePlan with draftId:', draftId);
+        console.log('Validating survey before publishing...');
         
-        // ✅ FIX: Pass draftId correctly
+        const validationErrors = [];
+        const category = formData?.selectedCategory || formData?.category;
+
+        if (!formHeading || formHeading.trim() === '') {
+            validationErrors.push('Form heading is required');
+        }
+
+        if (!formDescription || formDescription.trim() === '') {
+            validationErrors.push('Form description is required');
+        }
+
+        if (!category) {
+            validationErrors.push('Form category is required');
+        }
+        
+        questions.forEach((question, index) => {
+            const questionNumber = index + 1;
+            
+            if (!question?.questionText || question.questionText.trim() === '') {
+                validationErrors.push(`Question ${questionNumber}: question text is missing`);
+            }
+            
+            if (['multiple_choice', 'checkboxes', 'dropdown'].includes(question?.questionType)) {
+                const optionsArray = preserveOptionsArray(question?.options);
+                
+                if (optionsArray.length === 0) {
+                    validationErrors.push(`Question ${questionNumber}: no options provided`);
+                } else {
+                    // Check for empty options
+                    const emptyOptions = optionsArray.filter(opt => !opt || opt.toString().trim() === '');
+                    if (emptyOptions.length > 0) {
+                        validationErrors.push(`Question ${questionNumber}: ${emptyOptions.length} option(s) are empty`);
+                    }
+                }
+            }
+        });
+        
+        if (validationErrors.length > 0) {
+            const errorMessage = validationErrors.join('\n');
+            Alert.alert(
+                "Incomplete Survey Form",
+                `Please complete the following before publishing:\n\n${errorMessage}\n\nAll questions must have text and complete options.`,
+                [
+                    { text: "Cancel", style: "cancel" },
+                    { 
+                        text: "Edit Survey", 
+                        onPress: handleEditSurvey
+                    }
+                ]
+            );
+            return;
+        }
+        
+        console.log('Validation passed. Navigating to ChoosePlan with draftId:', draftId);
+        
         navigation.navigate('ChoosePlanScreen', { 
-            draftId: draftId,  // ✅ CORRECT: Pass draftId
-            formData: formData,  // ✅ Pass complete form data
+            draftId: draftId,
+            formData: {
+                ...formData,
+                questions: questions // Pass preserved questions
+            },
             surveyTitle: formHeading 
         });
     };
@@ -396,7 +535,6 @@ const PreviewScreen = ({ navigation, route }) => {
                                     <MaterialIcons name="arrow-back-ios" size={24} color="#333" />
                                 </TouchableOpacity>
 
-                                {/* Gradient text for "Survey Preview" */}
                                 <MaskedView
                                     maskElement={<Text style={styles.headerTitleMask}>Survey Preview</Text>}
                                 >
@@ -429,7 +567,6 @@ const PreviewScreen = ({ navigation, route }) => {
                                     <MaterialCommunityIcons name="clipboard-text-outline" size={28} color="#fff" />
                                 </View>
                                 <View style={{ flex: 1, marginLeft: 12 }}>
-                                    {/* Form Title with Gradient */}
                                     <MaskedView
                                         maskElement={<Text style={styles.formTitleMask}>{formHeading}</Text>}
                                     >
@@ -441,7 +578,6 @@ const PreviewScreen = ({ navigation, route }) => {
                                             <Text style={[styles.formTitle, { opacity: 0 }]}>{formHeading}</Text>
                                         </LinearGradient>
                                     </MaskedView>
-                                    {/* Description */}
                                     <Text style={styles.formDescription}>{formDescription}</Text>
                                 </View>
                                 <View style={styles.questionBadge}>
@@ -502,7 +638,6 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
     },
-    // --- Fixed Top Header ---
     fixedHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
@@ -558,7 +693,6 @@ const styles = StyleSheet.create({
         paddingBottom: 160, 
     },
 
-    // --- Form Header Card ---
     formHeader: {
         marginTop: 0,
         marginBottom: 16,
@@ -625,7 +759,6 @@ const styles = StyleSheet.create({
         fontSize: 12,
     },
 
-    // --- Question Card Styles ---
     questionCard: {
         backgroundColor: '#fff',
         borderRadius: 14,
@@ -676,7 +809,6 @@ const styles = StyleSheet.create({
         marginTop: -2,
     },
 
-    // --- Options (Radio/Checkbox) ---
     optionsContainer: {
         marginTop: 4,
     },
@@ -728,7 +860,6 @@ const styles = StyleSheet.create({
         fontWeight: '500',
     },
 
-    // --- Media Styles ---
     mediaContainer: {
         marginBottom: 12,
         alignItems: 'center',
@@ -746,7 +877,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
 
-    // --- Long/Short Answer ---
     longTextInputContainer: {
         borderRadius: 8,
         borderWidth: 1,
@@ -770,7 +900,6 @@ const styles = StyleSheet.create({
         padding: 0,
     },
 
-    // --- Input with Icon ---
     iconTextInputContainer: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -792,7 +921,6 @@ const styles = StyleSheet.create({
         paddingVertical: 0,
     },
 
-    // --- Rating ---
     ratingContainer: {
         marginTop: 10,
     },
@@ -828,7 +956,6 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     
-    // --- Linear Rating ---
     linearScaleContainer: {
         backgroundColor: '#FBFBFB',
         borderRadius: 10,
@@ -868,7 +995,6 @@ const styles = StyleSheet.create({
         color: '#999',
     },
 
-    // --- Date / Time / Dropdown ---
     dateInputContainer: {
         flexDirection: 'row',
         justifyContent: 'space-between',
@@ -887,7 +1013,6 @@ const styles = StyleSheet.create({
         color: '#333',
     },
     
-    // --- Picture Upload ---
     uploadContainer: {
         alignItems: 'center',
         justifyContent: 'center',
@@ -906,7 +1031,6 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
 
-    // --- Fallback Styles ---
     fallbackContainer: {
         padding: 15,
         backgroundColor: '#FFF8F1',
@@ -924,7 +1048,6 @@ const styles = StyleSheet.create({
         marginTop: 4,
     },
 
-    // --- No Questions State ---
     noQuestionsContainer: {
         alignItems: 'center',
         padding: 30,
@@ -939,7 +1062,6 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
 
-    // --- Fixed Bottom Action Bar ---
     previewActions: {
         flexDirection: 'row',
         justifyContent: 'space-between',
@@ -994,7 +1116,6 @@ const styles = StyleSheet.create({
         fontWeight: '800',
     },
 
-    // --- Bottom Message ---
     bottomMessageContainer: {
         position: 'absolute',
         bottom: 0,
@@ -1010,7 +1131,6 @@ const styles = StyleSheet.create({
         fontSize: 14,
     },
 
-    // --- Error State ---
     goBackButton: {
         marginTop: 20,
         padding: 10,

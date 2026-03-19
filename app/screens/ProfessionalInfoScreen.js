@@ -43,43 +43,92 @@ const commonMajors = [
     'Other'
 ];
 
-// Comprehensive Professions List
+// 🔥 EXPANDED PROFESSIONS LIST (150+ professions) - SAME AS CreateNewSurveyScreen
 const professions = [
-    'Student',
-    'Self-Employed / Freelancer',
-    'Software Engineer / IT Professional',
-    'IT Support / Technician',
-    'Teacher / Academic',
-    'Healthcare Professional (Doctor, Nurse, Pharmacist, etc.)',
-    'Healthcare Support (Lab Tech, Paramedic, etc.)',
-    'Business Owner / Entrepreneur',
-    'Sales and Marketing',
-    'Customer Support / Call Center',
-    'Retail Worker / Shopkeeper',
-    'Accountant / Finance Professional',
-    'Banking / Finance (Banker, Teller, Analyst)',
-    'Government Employee / Civil Servant',
-    'Lawyer / Legal Professional',
-    'Journalist / Media Professional',
-    'Creative Professional (Designer, Writer, Artist)',
-    'Hospitality / Hotel & Restaurant Staff',
-    'NGO / Non-profit Worker',
-    'Tradesman (Electrician, Plumber, Carpenter, etc.)',
-    'Construction Worker',
-    'Driver (Taxi / Truck / Ride-hailing)',
-    'Pilot / Aviation Professional',
-    'Agriculture / Farming',
-    'Researcher / Scientist',
-    'Consultant',
-    'Real Estate / Property Agent',
-    'Security Personnel',
-    'Logistics / Supply Chain',
-    'Manufacturing / Factory Worker',
-    'Home-maker / Homemaker',
-    'Unemployed',
-    'Retired',
-    'Other'
-];
+    // Healthcare & Medical
+    "Doctor", "Surgeon", "Dentist", "Cardiologist", "Pediatrician", "Dermatologist", "Psychiatrist", "Psychologist", "Therapist", "Counselor", 
+    "Nurse", "Pharmacist", "Veterinarian", "Physiotherapist", "Nutritionist", "Dietitian", "Optometrist", "Radiologist", "Anesthesiologist", "Paramedic",
+    "Medical Assistant", "Lab Technician", "Midwife", "Chiropractor", "Speech Therapist", "Occupational Therapist", "Homeopath", "Acupuncturist",
+    
+    // Engineering
+    "Software Engineer", "Civil Engineer", "Mechanical Engineer", "Electrical Engineer", "Electronics Engineer", "Chemical Engineer", 
+    "Aerospace Engineer", "Biomedical Engineer", "Environmental Engineer", "Industrial Engineer", "Architect", "Urban Planner", 
+    "Structural Engineer", "Petroleum Engineer", "Mining Engineer", "Nuclear Engineer", "Robotics Engineer", "Telecom Engineer",
+    
+    // IT & Technology
+    "Software Developer", "Web Developer", "Mobile App Developer", "Frontend Developer", "Backend Developer", "Full Stack Developer", 
+    "DevOps Engineer", "Data Scientist", "Data Analyst", "Machine Learning Engineer", "AI Specialist", "Cybersecurity Analyst", 
+    "Network Administrator", "System Administrator", "Database Administrator", "Cloud Architect", "IT Manager", "IT Consultant", 
+    "QA Tester", "UX/UI Designer", "Game Developer", "Blockchain Developer", "IT Support Specialist",
+    
+    // Business & Management
+    "Business Owner", "Entrepreneur", "CEO", "CFO", "CTO", "COO", "Project Manager", "Product Manager", "Operations Manager", 
+    "Business Analyst", "Management Consultant", "HR Manager", "Recruiter", "Training Manager", "Administrative Assistant",
+    "Office Manager", "Executive Assistant", "Business Development Manager", "Sales Manager", "Marketing Manager", "Brand Manager",
+    
+    // Finance & Accounting
+    "Accountant", "Financial Analyst", "Investment Banker", "Stock Broker", "Financial Advisor", "Tax Consultant", "Auditor", 
+    "Bookkeeper", "Banker", "Loan Officer", "Insurance Agent", "Actuary", "Economist", "Statistician",
+    
+    // Education
+    "Teacher", "Professor", "Lecturer", "School Principal", "Vice Principal", "Education Consultant", "Curriculum Developer", 
+    "Librarian", "Teaching Assistant", "Tutor", "Early Childhood Educator", "Special Education Teacher", "University Dean",
+    
+    // Arts & Entertainment
+    "Artist", "Musician", "Singer", "Actor", "Dancer", "Writer", "Author", "Poet", "Journalist", "Editor", "Content Writer", 
+    "Copywriter", "Graphic Designer", "Animator", "Video Editor", "Photographer", "Videographer", "Film Director", "Producer",
+    "Music Composer", "Sound Engineer", "Voice Actor", "Influencer", "Content Creator", "Blogger", "YouTuber", "Podcaster",
+    
+    // Law & Legal
+    "Lawyer", "Advocate", "Legal Advisor", "Judge", "Paralegal", "Legal Assistant", "Notary Public", "Corporate Lawyer",
+    "Criminal Lawyer", "Family Lawyer", "Human Rights Lawyer", "Intellectual Property Lawyer",
+    
+    // Sales & Marketing
+    "Sales Representative", "Sales Executive", "Account Executive", "Marketing Executive", "Social Media Manager", 
+    "Digital Marketing Specialist", "SEO Specialist", "Content Marketer", "Email Marketer", "PR Specialist", 
+    "Media Planner", "Market Research Analyst", "Advertising Manager", "Copywriter", "Creative Director",
+    
+    // Customer Service
+    "Customer Service Representative", "Call Center Agent", "Support Specialist", "Help Desk Technician", 
+    "Client Services Manager", "Customer Success Manager", "Technical Support Engineer",
+    
+    // Skilled Trades
+    "Electrician", "Plumber", "Carpenter", "Mason", "Painter", "Welder", "Mechanic", "Auto Technician", "Tailor", 
+    "Chef", "Baker", "Butcher", "Farmer", "Gardener", "Landscaper", "Construction Worker", "Driver", "Pilot",
+    
+    // Hospitality & Tourism
+    "Hotel Manager", "Restaurant Manager", "Chef", "Waiter", "Bartender", "Travel Agent", "Tour Guide", "Flight Attendant", 
+    "Pilot", "Event Planner", "Wedding Planner", "Caterer", "Housekeeper",
+    
+    // Government & Public Service
+    "Civil Servant", "Government Officer", "Police Officer", "Firefighter", "Military Personnel", "Postal Worker", 
+    "Social Worker", "Public Health Official", "Diplomat", "Ambassador", "Politician", "City Planner",
+    
+    // Science & Research
+    "Scientist", "Researcher", "Biologist", "Chemist", "Physicist", "Geologist", "Astronomer", "Environmental Scientist", 
+    "Lab Technician", "Forensic Scientist", "Marine Biologist", "Microbiologist", "Geneticist", "Neuroscientist",
+    
+    // Sports & Fitness
+    "Athlete", "Sports Coach", "Fitness Trainer", "Gym Instructor", "Yoga Teacher", "Personal Trainer", "Sports Therapist", 
+    "Referee", "Umpire", "Sports Commentator", "Professional Player",
+    
+    // Media & Communication
+    "Journalist", "News Anchor", "Reporter", "Radio Jockey", "TV Host", "Public Relations Officer", "Communications Specialist",
+    "Media Analyst", "Social Media Influencer", "Brand Ambassador",
+    
+    // Real Estate
+    "Real Estate Agent", "Property Manager", "Real Estate Broker", "Property Developer", "Real Estate Consultant",
+    "Appraiser", "Real Estate Investor",
+    
+    // Logistics & Supply Chain
+    "Logistics Manager", "Supply Chain Manager", "Procurement Officer", "Warehouse Manager", "Inventory Controller",
+    "Fleet Manager", "Shipping Coordinator", "Customs Officer", "Delivery Driver",
+    
+    // Other Common Professions
+    "Freelancer", "Consultant", "Homemaker", "Housewife", "Retired", "Student", "Unemployed", "Volunteer", 
+    "Self-Employed", "Small Business Owner", "Shopkeeper", "Vendor", "Merchant", "Trader", "Entrepreneur",
+    "Virtual Assistant", "Remote Worker", "Gig Worker", "Rideshare Driver", "Food Delivery Rider"
+].sort();
 
 const ProfessionalInfoScreen = ({ navigation }) => {
     const currentStep = 3;
@@ -107,7 +156,7 @@ const ProfessionalInfoScreen = ({ navigation }) => {
     
     // ========== HELPER FUNCTIONS ==========
     const formatIncome = (amount) => {
-        if (!amount || amount === 0) return "Not provided";
+        if (!amount || amount === 0) return "0";
         return `Rs ${amount.toLocaleString()}`;
     };
     
@@ -378,7 +427,7 @@ const ProfessionalInfoScreen = ({ navigation }) => {
                     </TouchableOpacity>
                     {professionError ? <Text style={styles.errorText}>{professionError}</Text> : null}
                     
-                    {/* Profession Options List */}
+                    {/* Profession Options List - Using expanded list */}
                     {isProfessionOpen && (
                         <ScrollView 
                             style={[styles.optionsContainer, styles.professionOptions]} 
@@ -398,36 +447,79 @@ const ProfessionalInfoScreen = ({ navigation }) => {
                         </ScrollView>
                     )}
                     
-                    {/* 4. Monthly Income Slider */}
-                    <Text style={styles.inputLabel}>
-                        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#FF7E1D' }}>Rs</Text> Monthly Income (PKR)
-                    </Text>
-                    
-                    <View style={styles.incomeDisplayContainer}>
-                        <Text style={styles.incomeValueText}>
-                            {formatIncome(monthlyIncome)}
-                        </Text>
-                        <Text style={styles.incomeUnitText}>
-                            {monthlyIncome === 0 ? "Slide to set income" : "per month"}
-                        </Text>
-                    </View>
+                    {/* 4. Monthly Income Slider - IMPROVED DESIGN */}
+                    <View style={styles.salaryContainer}>
+                        <View style={styles.salaryHeader}>
+                            <MaterialIcons name="account-balance-wallet" size={20} color="#FF7E1D" />
+                            <Text style={styles.salaryTitle}>Monthly Income (PKR)</Text>
+                        </View>
+                        
+                        <View style={styles.incomeDisplayContainer}>
+                            <Text style={styles.incomeValueText}>
+                                {monthlyIncome === 0 ? "0" : `Rs ${monthlyIncome.toLocaleString()}`}
+                            </Text>
+                            <Text style={styles.incomeUnitText}>
+                                {monthlyIncome === 0 ? "Slide to set income" : "per month"}
+                            </Text>
+                        </View>
 
-                    <Slider
-                        style={styles.slider}
-                        minimumValue={0}
-                        maximumValue={500000}
-                        step={50000}
-                        value={monthlyIncome}
-                        onValueChange={setMonthlyIncome}
-                        minimumTrackTintColor="#FF7E1D"
-                        maximumTrackTintColor="#F7E0C1"
-                        thumbTintColor={Platform.select({ ios: '#FF7E1D', android: '#FF7E1D' })}
-                        disabled={isLoading}
-                    />
-                    
-                    <View style={styles.sliderLabels}>
-                        <Text style={styles.sliderLabelText}>Rs0</Text>
-                        <Text style={styles.sliderLabelText}>Rs500k+</Text>
+                        <Slider
+                            style={styles.slider}
+                            minimumValue={0}
+                            maximumValue={500000}
+                            step={10000}
+                            value={monthlyIncome}
+                            onValueChange={setMonthlyIncome}
+                            minimumTrackTintColor="#FF7E1D"
+                            maximumTrackTintColor="#F7E0C1"
+                            thumbTintColor={Platform.select({ ios: '#FF7E1D', android: '#FF7E1D' })}
+                            disabled={isLoading}
+                        />
+                        
+                        <View style={styles.sliderLabels}>
+                            <View style={styles.sliderLabelItem}>
+                                <Text style={styles.sliderLabelValue}>Rs 0</Text>
+                                <Text style={styles.sliderLabelText}>Min</Text>
+                            </View>
+                            <View style={styles.sliderLabelItem}>
+                                <Text style={styles.sliderLabelValue}>Rs 500k</Text>
+                                <Text style={styles.sliderLabelText}>Max</Text>
+                            </View>
+                        </View>
+
+                        {/* Quick Select Buttons - NEW */}
+                        <View style={styles.quickSelectContainer}>
+                            <TouchableOpacity 
+                                style={[styles.quickSelectBtn, monthlyIncome === 50000 && styles.quickSelectActive]}
+                                onPress={() => setMonthlyIncome(50000)}
+                            >
+                                <Text style={[styles.quickSelectText, monthlyIncome === 50000 && styles.quickSelectTextActive]}>50k</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.quickSelectBtn, monthlyIncome === 100000 && styles.quickSelectActive]}
+                                onPress={() => setMonthlyIncome(100000)}
+                            >
+                                <Text style={[styles.quickSelectText, monthlyIncome === 100000 && styles.quickSelectTextActive]}>100k</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.quickSelectBtn, monthlyIncome === 200000 && styles.quickSelectActive]}
+                                onPress={() => setMonthlyIncome(200000)}
+                            >
+                                <Text style={[styles.quickSelectText, monthlyIncome === 200000 && styles.quickSelectTextActive]}>200k</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.quickSelectBtn, monthlyIncome === 300000 && styles.quickSelectActive]}
+                                onPress={() => setMonthlyIncome(300000)}
+                            >
+                                <Text style={[styles.quickSelectText, monthlyIncome === 300000 && styles.quickSelectTextActive]}>300k</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={[styles.quickSelectBtn, monthlyIncome === 400000 && styles.quickSelectActive]}
+                                onPress={() => setMonthlyIncome(400000)}
+                            >
+                                <Text style={[styles.quickSelectText, monthlyIncome === 400000 && styles.quickSelectTextActive]}>400k</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
 
                     {/* Save Button */}
@@ -592,34 +684,92 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: '#333',
     },
+    // ✅ IMPROVED: Salary Section Styles
+    salaryContainer: {
+        marginTop: 20,
+        padding: 16,
+        backgroundColor: '#FFF9F0',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#FFE0BF',
+    },
+    salaryHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 15,
+    },
+    salaryTitle: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: '#333',
+        marginLeft: 8,
+    },
     incomeDisplayContainer: {
         alignItems: 'center',
-        marginTop: 10,
-        marginBottom: 10,
+        marginBottom: 15,
+        backgroundColor: '#fff',
+        padding: 12,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#FFD464',
     },
     incomeValueText: {
-        fontSize: 28,
+        fontSize: 32,
         fontWeight: 'bold',
         color: '#FF7E1D', 
     },
     incomeUnitText: {
         fontSize: 14,
         color: '#666',
-        marginTop: -5,
+        marginTop: 2,
     },
     slider: {
         width: '100%',
         height: 40,
+        marginBottom: 5,
     },
     sliderLabels: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginTop: -10,
-        marginBottom: 10,
+        marginBottom: 20,
+    },
+    sliderLabelItem: {
+        alignItems: 'center',
+    },
+    sliderLabelValue: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#333',
     },
     sliderLabelText: {
-        fontSize: 14,
+        fontSize: 12,
         color: '#999',
+    },
+    quickSelectContainer: {
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        flexWrap: 'wrap',
+    },
+    quickSelectBtn: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        backgroundColor: '#fff',
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: '#FFD464',
+        marginBottom: 5,
+    },
+    quickSelectActive: {
+        backgroundColor: '#FF7E1D',
+        borderColor: '#FF7E1D',
+    },
+    quickSelectText: {
+        fontSize: 12,
+        color: '#666',
+        fontWeight: '500',
+    },
+    quickSelectTextActive: {
+        color: '#fff',
     },
     inputErrorBorder: {
         borderColor: '#FF3B30',

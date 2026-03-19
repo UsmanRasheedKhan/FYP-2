@@ -17,6 +17,52 @@ import { supabase } from '../../supabaseClient';
 const SUPABASE_URL = 'https://oyavjqycsjfcnzlshdsu.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95YXZqcXljc2pmY256bHNoZHN1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAxNTgwMjcsImV4cCI6MjA3NTczNDAyN30.22cwyIWSBmhLefCvobdbH42cPSTnw_NmSwbwaYvyLy4';
 
+// ==================== FIXED: OPTIONS PRESERVATION FUNCTION ====================
+const preserveOptionsArray = (options) => {
+  if (!options) return [];
+  
+  // If it's already an array, preserve it exactly including empty strings
+  if (Array.isArray(options)) {
+    return options.map(opt => opt === null || opt === undefined ? '' : String(opt));
+  }
+  
+  // If it's an object, convert to array preserving indices
+  if (typeof options === 'object') {
+    const optionsObj = options;
+    // Find the highest numeric index
+    const numericKeys = Object.keys(optionsObj)
+      .map(key => parseInt(key))
+      .filter(key => !isNaN(key));
+    
+    if (numericKeys.length === 0) return [];
+    
+    const maxIndex = Math.max(...numericKeys);
+    const result = new Array(maxIndex + 1).fill('');
+    
+    // Fill in existing values
+    Object.entries(optionsObj).forEach(([key, value]) => {
+      const index = parseInt(key);
+      if (!isNaN(index) && index <= maxIndex) {
+        result[index] = value === null || value === undefined ? '' : String(value);
+      }
+    });
+    
+    return result;
+  }
+  
+  // If it's a string, try to parse JSON
+  if (typeof options === 'string') {
+    try {
+      const parsed = JSON.parse(options);
+      return preserveOptionsArray(parsed);
+    } catch (e) {
+      return [options];
+    }
+  }
+  
+  return [];
+};
+
 const DraftsScreen = () => {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -35,7 +81,6 @@ const DraftsScreen = () => {
     try {
       setRefreshing(true);
       
-      // ✅ GET JWT TOKEN
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
       
@@ -46,14 +91,13 @@ const DraftsScreen = () => {
       
       console.log('Fetching drafts with JWT token...');
       
-      // ✅ USE TOKEN IN REST API
       const response = await fetch(
         `${SUPABASE_URL}/rest/v1/surveys?select=*&status=eq.draft&order=updated_at.desc`, 
         {
           method: 'GET',
           headers: {
             'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${token}`, // ✅ IMPORTANT
+            'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json'
           }
         }
@@ -104,7 +148,7 @@ const DraftsScreen = () => {
           plan: survey.plan || 'basic',
           responses: survey.responses_collected || 0,
           price: survey.price || 0,
-          user_id: survey.user_id // Added for debugging
+          user_id: survey.user_id
         };
       });
       
@@ -122,32 +166,35 @@ const DraftsScreen = () => {
     await loadDrafts();
   };
 
-  // ✅ FIXED: handleEditDraft function
+  // ==================== FIXED: handleEditDraft function ====================
   const handleEditDraft = (draft) => {
     console.log('Editing draft with questions:', draft.questions);
     
-    // Fix options if they're stored as object instead of array
+    // FIXED: Fix options while preserving empty values
     const fixedQuestions = (draft.questions || []).map((q, index) => {
-      let optionsArray = [];
-      if (q.options) {
-        if (Array.isArray(q.options)) {
-          optionsArray = q.options;
-        } else if (typeof q.options === 'object') {
-          optionsArray = Object.values(q.options);
-        } else if (typeof q.options === 'string') {
-          try {
-            optionsArray = JSON.parse(q.options);
-          } catch (e) {
-            optionsArray = [q.options];
+      // FIXED: Use preserveOptionsArray to keep empty options
+      let optionsArray = preserveOptionsArray(q.options);
+      
+      // Ensure at least 3 options for multiple choice types, but preserve existing values
+      if (['multiple_choice', 'checkboxes', 'dropdown'].includes(q.questionType)) {
+        if (optionsArray.length === 0) {
+          optionsArray = ['', '', ''];
+        } else if (optionsArray.length < 3) {
+          // Add empty options until we have 3, but preserve existing values
+          const needed = 3 - optionsArray.length;
+          for (let i = 0; i < needed; i++) {
+            optionsArray.push('');
           }
         }
       }
       
-      // Ensure minimum 3 options
+      // Debug log for options
       if (['multiple_choice', 'checkboxes', 'dropdown'].includes(q.questionType)) {
-        while (optionsArray.length < 3) {
-          optionsArray.push('');
-        }
+        console.log(`Q${index + 1} options:`, {
+          original: q.options,
+          preserved: optionsArray,
+          emptyCount: optionsArray.filter(o => !o || o.trim() === '').length
+        });
       }
       
       return {
@@ -156,7 +203,11 @@ const DraftsScreen = () => {
         questionType: q.questionType || 'multiple_choice',
         options: optionsArray,
         isRequired: q.isRequired !== undefined ? q.isRequired : true,
-        media: q.media || null
+        media: q.media || null,
+        isDuplicate: q.isDuplicate || false,
+        isAttentionCheck: q.isAttentionCheck || false,
+        originalQuestionId: q.originalQuestionId || null,
+        originalQuestionText: q.originalQuestionText || null
       };
     });
     
@@ -192,7 +243,6 @@ const DraftsScreen = () => {
           style: "destructive",
           onPress: async () => {
             try {
-              // ✅ GET JWT TOKEN
               const { data: { session } } = await supabase.auth.getSession();
               const token = session?.access_token;
               
@@ -233,9 +283,25 @@ const DraftsScreen = () => {
   };
 
   const handlePreviewDraft = (draft) => {
+    // FIXED: Preserve options when previewing
+    const fixedQuestions = (draft.questions || []).map(q => {
+      let optionsArray = preserveOptionsArray(q.options);
+      
+      if (['multiple_choice', 'checkboxes', 'dropdown'].includes(q.questionType)) {
+        if (optionsArray.length === 0) {
+          optionsArray = ['', '', ''];
+        }
+      }
+      
+      return {
+        ...q,
+        options: optionsArray
+      };
+    });
+    
     const safeFormData = {
       ...draft,
-      questions: Array.isArray(draft.questions) ? draft.questions : []
+      questions: fixedQuestions
     };
     
     console.log('Previewing draft with safe questions:', safeFormData.questions);

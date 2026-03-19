@@ -17,6 +17,44 @@ import { supabase } from '../../supabaseClient';
 
 const { width } = Dimensions.get('window');
 
+// Function to get user initials from full name
+const getUserInitials = (fullName) => {
+    if (!fullName || typeof fullName !== 'string') {
+        return 'US'; // Default initials
+    }
+    
+    const nameParts = fullName.trim().split(' ');
+    
+    if (nameParts.length === 0) {
+        return 'US';
+    }
+    
+    if (nameParts.length === 1) {
+        // Single name: take first 2 letters
+        return nameParts[0].substring(0, 2).toUpperCase();
+    }
+    
+    // Multiple names: take first letter of first name and first letter of last name
+    const firstName = nameParts[0];
+    const lastName = nameParts[nameParts.length - 1];
+    return (firstName[0] + lastName[0]).toUpperCase();
+};
+
+// Get Greeting based on time of day (Updated with all time greetings)
+const getGreeting = () => {
+    const hour = new Date().getHours();
+    
+    if (hour >= 5 && hour < 12) {
+        return 'Good Morning';
+    } else if (hour >= 12 && hour < 17) {
+        return 'Good Afternoon';
+    } else if (hour >= 17 && hour < 21) {
+        return 'Good Evening';
+    } else {
+        return 'Good Night';
+    }
+};
+
 // Bottom Tab Item Component
 const TabItem = ({ iconName, label, isCurrent, onPress }) => (
     <TouchableOpacity
@@ -104,14 +142,7 @@ const WalletScreen = ({ navigation }) => {
     const [totalBalance, setTotalBalance] = useState(0);
     const [recentActivity, setRecentActivity] = useState([]);
     const [completedSurveysCount, setCompletedSurveysCount] = useState(0);
-
-    // Get Greeting
-    const getGreeting = () => {
-        const hour = new Date().getHours();
-        if (hour < 12) return 'Good Morning';
-        if (hour < 17) return 'Good Afternoon';
-        return 'Good Evening';
-    };
+    const [userInitials, setUserInitials] = useState('US'); // Default to 'US'
 
     const fetchWalletData = useCallback(async () => {
         try {
@@ -129,6 +160,26 @@ const WalletScreen = ({ navigation }) => {
                 return;
             }
 
+            // ✅ Fetch user profile to get full name for initials
+            const { data: profileData, error: profileError } = await supabase
+                .from('user_profiles')
+                .select('full_name')
+                .eq('user_id', session.user.id)
+                .single();
+
+            if (!profileError && profileData?.full_name) {
+                const initials = getUserInitials(profileData.full_name);
+                setUserInitials(initials);
+            } else {
+                // Fallback to auth user metadata
+                const authName = session.user.user_metadata?.full_name;
+                if (authName) {
+                    const initials = getUserInitials(authName);
+                    setUserInitials(initials);
+                }
+            }
+
+            // Fetch wallet data
             const { data, error: responsesError } = await supabase
                 .from('survey_responses')
                 .select('id,reward_amount,completed_at,payment_status')
@@ -187,8 +238,7 @@ const WalletScreen = ({ navigation }) => {
 
     // Navigation handlers
     const handleNavigateToSurveys = () => {
-        // Check user role and navigate accordingly
-         navigation.navigate('FillerDashboard');
+        navigation.navigate('FillerDashboard');
     };
 
     const handleNavigateToWallet = () => {
@@ -222,6 +272,7 @@ const WalletScreen = ({ navigation }) => {
             >
                 <View style={styles.headerContent}>
                     <View style={styles.headerTextContainer}>
+                        {/* ✅ UPDATED: Time-based greeting */}
                         <Text style={styles.greetingText}>{getGreeting()}</Text>
                         <Text style={styles.headerSubtext}>Your wallet summary</Text>
                     </View>
@@ -236,7 +287,8 @@ const WalletScreen = ({ navigation }) => {
                             end={{ x: 1, y: 1 }}
                             style={styles.profileInitialsCircle}
                         >
-                            <Text style={styles.profileInitialsText}>MA</Text>
+                            {/* ✅ DYNAMIC INITIALS */}
+                            <Text style={styles.profileInitialsText}>{userInitials}</Text>
                         </LinearGradient>
                     </TouchableOpacity>
                 </View>
@@ -390,7 +442,7 @@ const WalletScreen = ({ navigation }) => {
     );
 };
 
-// Styles
+// Styles remain exactly the same
 const styles = StyleSheet.create({
     container: {
         flex: 1,
