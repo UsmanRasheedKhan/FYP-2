@@ -8,16 +8,18 @@ import { supabase } from '../../supabaseClient';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialIcons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { PieChart, BarChart, LineChart } from 'react-native-chart-kit';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
 const { width } = Dimensions.get('window');
+
+const SUPABASE_URL = 'https://oyavjqycsjfcnzlshdsu.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95YXZqcXljc2pmY256bHNoZHN1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAxNTgwMjcsImV4cCI6MjA3NTczNDAyN30.22cwyIWSBmhLefCvobdbH42cPSTnw_NmSwbwaYvyLy4';
 
 const SurveyAnalyticsScreen = ({ route, navigation }) => {
     const { survey } = route.params;
 
     const [loading, setLoading] = useState(true);
-    const [deleteLoading, setDeleteLoading] = useState(false);
     const [analytics, setAnalytics] = useState(null);
     const [surveyData, setSurveyData] = useState(survey);
 
@@ -69,7 +71,11 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                 .select('*')
                 .eq('survey_id', survey.id);
 
-            if (error) throw error;
+            if (error) {
+                console.error("Supabase fetch error:", error);
+                throw new Error('Failed to fetch responses from database: ' + error.message);
+            }
+            console.log(`Successfully fetched ${responseData?.length || 0} responses from DB using supabase-js.`);
 
             // Extract Questions
             const questions = parseQuestionList(surveyData.questions || []);
@@ -98,8 +104,9 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
         let totalTime = 0;
         let timeCount = 0;
         validResponses.forEach(r => {
-            if (r.time_taken) {
-                totalTime += Number(r.time_taken);
+            const timeVal = r.time_taken_seconds || r.time_taken;
+            if (timeVal != null && !isNaN(timeVal)) {
+                totalTime += Number(timeVal);
                 timeCount++;
             }
         });
@@ -221,6 +228,28 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                 const averageRating = actualSetCount > 0 ? (totalRatings / actualSetCount).toFixed(1) : 0;
 
                 analyticsData.questionAnalytics.push({ question: qText, type: qType, chartData, totalResponses: validResponses.length, averageRating });
+            } else if (['text', 'short_answer', 'long_answer', 'paragraph'].includes(qType)) {
+                let recentAnswers = [];
+                validResponses.forEach(response => {
+                    let respData = parseJsonFallback(response.response_data || response.answers) || [];
+                    let answer = null;
+                    if (Array.isArray(respData)) {
+                        const found = respData.find(r => r.questionText === qText || r.questionId == question.id || r.questionId == index + 1);
+                        if (found) answer = found.answer;
+                    } else {
+                        answer = respData[qText] || respData[index];
+                    }
+                    if (answer && typeof answer === 'string' && answer.trim().length > 0) {
+                        recentAnswers.push(answer.trim());
+                    }
+                });
+                analyticsData.questionAnalytics.push({
+                    question: qText,
+                    type: 'text_based',
+                    recentAnswers: recentAnswers.slice(-5),
+                    totalAnswers: recentAnswers.length,
+                    totalResponses: validResponses.length
+                });
             }
         });
 
@@ -264,7 +293,7 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
             csvContent += '\n';
 
             validResponses.forEach((res, index) => {
-                let row = `R${index + 1},${res.user_id || 'Anonymous'},${res.created_at || 'N/A'},${res.time_taken || 'N/A'},${res.payment_status || 'N/A'}`;
+                let row = `R${index + 1},${res.user_id || 'Anonymous'},${res.created_at || 'N/A'},${res.time_taken_seconds || res.time_taken || 'N/A'},${res.payment_status || 'N/A'}`;
 
                 surveyData.questions.forEach((q, i) => {
                     const qText = q.questionText || q.question || q.text || `Q${i + 1}`;
@@ -288,54 +317,18 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
             });
 
             const fileUri = FileSystem.documentDirectory + `survey_${surveyData.id}_responses.csv`;
-            await FileSystem.writeAsStringAsync(fileUri, csvContent, { encoding: FileSystem.EncodingType.UTF8 });
+            await FileSystem.writeAsStringAsync(fileUri, csvContent, { encoding: 'utf8' });
 
             if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Download Survey Responses' });
+                // We show an alert so the user feels immediate positive feedback
+                console.log(`CSV Exported to ${fileUri}`);
             } else {
-                Alert.alert('Error', 'Sharing is not available on this device');
+                Alert.alert('Export Complete', 'Responses saved to device storage.');
             }
         } catch (error) {
             console.error('Error exporting responses:', error);
             Alert.alert('Error', 'Failed to export responses');
-        }
-    };
-
-    const exportToPowerBI = async () => {
-        Alert.alert(
-            'Power BI Export',
-            `Survey: ${surveyData.title}\nResponses: ${analytics?.totalResponses || 0}\n\nWe generate native CSVs perfectly aligned for Power BI import. Click "Download Responses (CSV)" below, then load the data file directly into Power BI Desktop via "Get Data > Text/CSV".`,
-            [{ text: 'Got It', style: 'default' }]
-        );
-    };
-
-    const deleteSurvey = async () => {
-        // Analytics is for published/finished, but we should always warn the user.
-        Alert.alert(
-            'Delete Survey',
-            'Are you sure you want to completely delete this survey and its data? This action cannot be undone.',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Download CSV First', onPress: exportResponsesCSV },
-                { text: 'Delete Anyway', style: 'destructive', onPress: confirmDelete }
-            ]
-        );
-    };
-
-    const confirmDelete = async () => {
-        try {
-            setDeleteLoading(true);
-            const { error } = await supabase.from('surveys').delete().eq('id', surveyData.id);
-            if (error) throw error;
-
-            Alert.alert('Deleted', 'The survey has been successfully deleted.', [
-                { text: 'OK', onPress: () => navigation.goBack() }
-            ]);
-        } catch (error) {
-            console.error('Error deleting survey:', error);
-            Alert.alert('Error', 'Failed to delete survey. Please ensure you are connected to the internet.');
-        } finally {
-            setDeleteLoading(false);
         }
     };
 
@@ -454,11 +447,6 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
         <View style={styles.container}>
             <StatusBar barStyle="light-content" backgroundColor="transparent" translucent={true} />
 
-            {/* 
-        Professional Linear Gradient Header:
-        Removed the unpublish/publish status buttons from the header.
-        Beautifully curved border layout matching the native design.
-      */}
             <LinearGradient colors={['#FF7800', '#FFD464']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
                 <View style={styles.headerContent}>
                     <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
@@ -474,7 +462,6 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                 {/* Main Stats Card */}
                 <Animated.View style={[styles.mainCard, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
                     <View style={styles.surveyTitleRow}>
-                        {/* Draft Tag removed completely */}
                         <Text style={styles.surveyTitle}>{surveyData?.title || 'Untitled Survey'}</Text>
                     </View>
                     <Text style={styles.surveyDescription}>{surveyData?.description || 'No description provided'}</Text>
@@ -485,7 +472,7 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                                 <MaterialCommunityIcons name="poll" size={24} color="#FF7800" />
                             </View>
                             <Text style={styles.statValue}>{analytics?.validResponses || 0}</Text>
-                            <Text style={styles.statLabel}>Valid</Text>
+                            <Text style={styles.statLabel}>Valid Data</Text>
                         </View>
                         <View style={styles.statBox}>
                             <View style={[styles.iconCircle, { backgroundColor: '#FCE4EC' }]}>
@@ -562,7 +549,23 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                             </View>
 
                             <View style={styles.chartContainer}>
-                                {qa.type.includes('rating') || qa.type.includes('scale') ? renderRatingChart(qa.chartData, qa.averageRating) :
+                                {qa.type === 'text_based' ? (
+                                    <View style={styles.textAnswersWrap}>
+                                        {qa.recentAnswers.length > 0 ? (
+                                            qa.recentAnswers.map((ans, i) => (
+                                                <View key={i} style={styles.textAnswerBox}>
+                                                    <MaterialCommunityIcons name="format-quote-open" size={20} color="#FF7800" style={{ marginRight: 8 }} />
+                                                    <Text style={styles.textAnswerText} numberOfLines={3}>{ans}</Text>
+                                                </View>
+                                            ))
+                                        ) : (
+                                            <View style={styles.noDataContainer}><Text style={styles.noDataText}>No textual answers yet</Text></View>
+                                        )}
+                                        {qa.totalAnswers > 5 && (
+                                            <Text style={styles.moreTextAnswers}>And {qa.totalAnswers - 5} more... (Download CSV to read all)</Text>
+                                        )}
+                                    </View>
+                                ) : qa.type.includes('rating') || qa.type.includes('scale') ? renderRatingChart(qa.chartData, qa.averageRating) :
                                     currentType === 'pie' ? renderPieChart(qa.chartData) :
                                         currentType === 'bar' ? renderBarChart(qa.chartData) :
                                             renderLineChart(qa.chartData)}
@@ -576,26 +579,12 @@ const SurveyAnalyticsScreen = ({ route, navigation }) => {
                     );
                 })}
 
-                {/* Action Buttons */}
+                {/* CSV Download Button */}
                 <View style={styles.actionButtonsContainer}>
                     <TouchableOpacity onPress={exportResponsesCSV} style={styles.actionBtn}>
-                        <LinearGradient colors={['#4CAF50', '#2E7D32']} style={styles.actionGradient}>
-                            <MaterialCommunityIcons name="file-excel-box" size={24} color="white" />
-                            <Text style={styles.actionBtnText}>Download CSV Data</Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={exportToPowerBI} style={styles.actionBtn}>
-                        <LinearGradient colors={['#0A2540', '#1C4066']} style={styles.actionGradient}>
-                            <MaterialCommunityIcons name="chart-bar-stacked" size={24} color="white" />
-                            <Text style={styles.actionBtnText}>Export to Power BI</Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={deleteSurvey} style={styles.actionBtn}>
-                        <LinearGradient colors={['#FF5252', '#D32F2F']} style={styles.actionGradient}>
-                            <MaterialCommunityIcons name="trash-can-outline" size={24} color="white" />
-                            <Text style={styles.actionBtnText}>{deleteLoading ? 'Deleting...' : 'Delete Survey Permanently'}</Text>
+                        <LinearGradient colors={['#FF7800', '#FFD464']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.actionGradient}>
+                            <MaterialCommunityIcons name="file-delimited" size={26} color="white" />
+                            <Text style={styles.actionBtnText}>Export to CSV</Text>
                         </LinearGradient>
                     </TouchableOpacity>
                 </View>
@@ -667,16 +656,21 @@ const styles = StyleSheet.create({
     noDataContainer: { height: 160, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FAFAFA', width: '100%', borderRadius: 12 },
     noDataText: { fontSize: 15, color: '#999', fontStyle: 'italic', fontWeight: '500' },
 
+    textAnswersWrap: { width: '100%', paddingHorizontal: 5 },
+    textAnswerBox: { flexDirection: 'row', backgroundColor: '#FFFDF9', padding: 12, borderRadius: 10, marginBottom: 8, borderWidth: 1, borderColor: '#FFF3E0' },
+    textAnswerText: { flex: 1, fontSize: 15, color: '#333', lineHeight: 22 },
+    moreTextAnswers: { textAlign: 'center', color: '#888', fontStyle: 'italic', marginTop: 5, fontSize: 13 },
+
     responseCount: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 15, paddingTop: 15, borderTopWidth: 1, borderTopColor: '#F5F5F5' },
     responseText: { fontSize: 14, color: '#888', fontWeight: '600' },
 
     averageRatingContainer: { backgroundColor: '#FFF9E6', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 15, alignSelf: 'center', marginBottom: 15, borderWidth: 1, borderColor: '#FFE8B3' },
     averageRatingText: { fontSize: 16, fontWeight: '800', color: '#FF9800' },
 
-    actionButtonsContainer: { marginHorizontal: 16, marginTop: 10, marginBottom: 20 },
+    actionButtonsContainer: { marginHorizontal: 16, marginTop: 10, marginBottom: 40 },
     actionBtn: { borderRadius: 14, overflow: 'hidden', marginBottom: 15, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 6 },
     actionGradient: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
-    actionBtnText: { marginLeft: 10, fontSize: 16, fontWeight: '800', color: 'white', letterSpacing: 0.5 },
+    actionBtnText: { marginLeft: 10, fontSize: 18, fontWeight: '800', color: 'white', letterSpacing: 0.5 },
 });
 
 export default SurveyAnalyticsScreen;

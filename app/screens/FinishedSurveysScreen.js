@@ -70,6 +70,28 @@ const FinishedSurveysScreen = () => {
       const surveys = await response.json();
       console.log('✅ Finished Surveys fetched:', surveys.length);
 
+      // Fetch live valid response counts
+      let validCounts = {};
+      const surveyIds = surveys.map(s => s.id);
+
+      if (surveyIds.length > 0) {
+        try {
+          const { data: countData, error: countError } = await supabase
+            .from('survey_responses')
+            .select('survey_id')
+            .in('survey_id', surveyIds)
+            .eq('is_valid_response', true);
+
+          if (!countError && countData) {
+            countData.forEach(row => {
+              validCounts[row.survey_id] = (validCounts[row.survey_id] || 0) + 1;
+            });
+          }
+        } catch (err) {
+          console.error('Failed to sync live response counts in finished surveys:', err);
+        }
+      }
+
       const transformedSurveys = surveys.map(survey => ({
         id: survey.id.toString(),
         title: survey.title || "Untitled Survey",
@@ -78,7 +100,7 @@ const FinishedSurveysScreen = () => {
         plan: survey.plan || 'basic',
         planName: survey.plan_name || 'Basic Plan',
         isPublicForm: survey.is_public_form || false,
-        responsesCollected: survey.responses_collected || 0,
+        responsesCollected: validCounts[survey.id] || validCounts[survey.id.toString()] || 0,
         totalResponses: survey.total_responses || 100,
         price: survey.price || 300,
         questions: survey.questions || [],
