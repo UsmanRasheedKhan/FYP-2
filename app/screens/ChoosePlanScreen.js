@@ -23,32 +23,32 @@ const { width } = Dimensions.get('window');
 // --------------------------------------------------------------
 const calculateCustomPrice = (responses) => {
     if (!responses || responses < 1) return 0;
-    
+
     // Minimum 50 responses for custom plan
     if (responses < 50) {
         return 50 * 3.5;
     }
-    
+
     // Tier 1: 1-100 responses @ 3.5 rs each
     if (responses <= 100) {
         return responses * 3.5;
     }
-    
+
     // Tier 2: 101-300 responses
     else if (responses <= 300) {
         return 350 + ((responses - 100) * 3);
     }
-    
+
     // Tier 3: 301-500 responses
     else if (responses <= 500) {
         return 950 + ((responses - 300) * 2.5);
     }
-    
+
     // Tier 4: 501-1000 responses
     else if (responses <= 1000) {
         return 1450 + ((responses - 500) * 2.2);
     }
-    
+
     // Tier 5: 1000+ responses @ 2 rs each
     else {
         return 2000 + ((responses - 1000) * 2);
@@ -60,11 +60,11 @@ const calculateCustomPrice = (responses) => {
 // --------------------------------------------------------------
 const PlanCard = ({ title, subtitle, price, responses, buttonText, gradient, iconColor, badge, isSelected, onSelect, buttonGradient }) => {
     return (
-        <TouchableOpacity 
+        <TouchableOpacity
             style={[
                 styles.cardOuterWrapper,
                 isSelected && styles.selectedCard
-            ]} 
+            ]}
             onPress={onSelect}
             activeOpacity={0.9}
         >
@@ -84,12 +84,12 @@ const PlanCard = ({ title, subtitle, price, responses, buttonText, gradient, ico
                     <View style={[styles.iconCircle, { backgroundColor: iconColor + '20' }]}>
                         <MaterialCommunityIcons name="chart-bar" size={26} color={iconColor} />
                     </View>
-                    
+
                     <View style={styles.titleSection}>
                         <Text style={styles.cardTitle}>{title}</Text>
                         <Text style={styles.cardSubtitle} numberOfLines={2}>{subtitle}</Text>
                     </View>
-                    
+
                     {isSelected && (
                         <View style={styles.selectedIndicator}>
                             <MaterialIcons name="check-circle" size={20} color="#FF7E1D" />
@@ -108,7 +108,7 @@ const PlanCard = ({ title, subtitle, price, responses, buttonText, gradient, ico
                     end={{ x: 1, y: 0 }}
                     style={styles.buttonGradient}
                 >
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.selectBtn}
                         onPress={onSelect}
                         activeOpacity={0.8}
@@ -130,13 +130,13 @@ const CustomPlan = ({ isSelected, onSelect, customResponses, setCustomResponses 
     const cost = customResponses ? calculateCustomPrice(parseInt(customResponses)) : 0;
     const responsesNum = parseInt(customResponses) || 0;
     const effectiveResponses = responsesNum < 50 && responsesNum > 0 ? 50 : responsesNum;
-    
+
     return (
-        <TouchableOpacity 
+        <TouchableOpacity
             style={[
                 styles.cardOuterWrapper,
                 isSelected && styles.selectedCard
-            ]} 
+            ]}
             onPress={onSelect}
             activeOpacity={0.9}
         >
@@ -150,12 +150,12 @@ const CustomPlan = ({ isSelected, onSelect, customResponses, setCustomResponses 
                     <View style={styles.iconCirclePurple}>
                         <MaterialCommunityIcons name="cog" size={26} color="#fff" />
                     </View>
-                    
+
                     <View style={styles.titleSection}>
                         <Text style={styles.cardTitle}>Custom Plan</Text>
                         <Text style={styles.cardSubtitle}>Flexible responses with volume discount</Text>
                     </View>
-                    
+
                     {isSelected && (
                         <View style={styles.selectedIndicator}>
                             <MaterialIcons name="check-circle" size={20} color="#7C58FF" />
@@ -183,7 +183,7 @@ const CustomPlan = ({ isSelected, onSelect, customResponses, setCustomResponses 
                         onFocus={onSelect}
                         maxLength={6}
                     />
-                    
+
                     {responsesNum > 0 && responsesNum < 50 && (
                         <View style={styles.warningBox}>
                             <MaterialIcons name="warning" size={16} color="#FF9800" />
@@ -192,7 +192,7 @@ const CustomPlan = ({ isSelected, onSelect, customResponses, setCustomResponses 
                             </Text>
                         </View>
                     )}
-                    
+
                     <View style={styles.customPriceRow}>
                         <Text style={styles.priceLabel}>Total Cost:</Text>
                         <View style={styles.customPriceDisplay}>
@@ -207,7 +207,7 @@ const CustomPlan = ({ isSelected, onSelect, customResponses, setCustomResponses 
                     end={{ x: 1, y: 0 }}
                     style={styles.buttonGradient}
                 >
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.selectBtn}
                         onPress={onSelect}
                         activeOpacity={0.8}
@@ -229,11 +229,11 @@ const PaymentBar = ({ selectedPlan, planPrice, onPublish, customResponses, isPub
     if (!selectedPlan) return null;
 
     const getPlanName = () => {
-        switch(selectedPlan) {
+        switch (selectedPlan) {
             case 'basic': return 'Basic Plan';
             case 'standard': return 'Standard Plan';
             case 'premium': return 'Premium Plan';
-            case 'custom': 
+            case 'custom':
                 const responses = parseInt(customResponses) || 0;
                 const effectiveResponses = responses < 50 && responses > 0 ? 50 : responses;
                 return `Custom Plan (${effectiveResponses} responses)`;
@@ -248,7 +248,7 @@ const PaymentBar = ({ selectedPlan, planPrice, onPublish, customResponses, isPub
                     <MaterialCommunityIcons name="check-circle" size={20} color="#4CAF50" />
                     <Text style={styles.paymentTitle}>Plan Selected ✓</Text>
                 </View>
-                
+
                 <View style={styles.paymentDetails}>
                     <View style={styles.planInfo}>
                         <Text style={styles.planName}>{getPlanName()}</Text>
@@ -256,14 +256,14 @@ const PaymentBar = ({ selectedPlan, planPrice, onPublish, customResponses, isPub
                             {totalResponses} total responses
                         </Text>
                     </View>
-                    
+
                     <View style={styles.priceSection}>
                         <Text style={styles.totalLabel}>Total:</Text>
                         <Text style={styles.totalAmount}>PKR {planPrice}</Text>
                     </View>
                 </View>
 
-                <TouchableOpacity 
+                <TouchableOpacity
                     style={[styles.publishBtn, isPublishing && styles.publishBtnDisabled]}
                     onPress={onPublish}
                     disabled={isPublishing}
@@ -302,7 +302,7 @@ const PaymentBar = ({ selectedPlan, planPrice, onPublish, customResponses, isPub
 // Helper function to convert object to array format
 const convertToArrayFormat = (obj) => {
     if (!obj) return {};
-    
+
     const result = {};
     Object.keys(obj).forEach(key => {
         if (obj[key] && typeof obj[key] === 'object' && !Array.isArray(obj[key])) {
@@ -325,7 +325,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
     const [selectedPlan, setSelectedPlan] = useState(null);
     const [customResponses, setCustomResponses] = useState('');
     const [isPublishing, setIsPublishing] = useState(false);
-    
+
     const draftId = route.params?.draftId;
     const formData = route.params?.formData || {};
 
@@ -341,11 +341,11 @@ const ChoosePlanScreen = ({ navigation, route }) => {
     };
 
     const getSelectedPlanPrice = () => {
-        switch(selectedPlan) {
+        switch (selectedPlan) {
             case 'basic': return 300;
             case 'standard': return 750;
             case 'premium': return 2000;
-            case 'custom': 
+            case 'custom':
                 const responses = parseInt(customResponses) || 0;
                 return calculateCustomPrice(responses);
             default: return 0;
@@ -353,11 +353,11 @@ const ChoosePlanScreen = ({ navigation, route }) => {
     };
 
     const getSelectedPlanResponses = () => {
-        switch(selectedPlan) {
+        switch (selectedPlan) {
             case 'basic': return 100;
             case 'standard': return 300;
             case 'premium': return 1000;
-            case 'custom': 
+            case 'custom':
                 const responses = parseInt(customResponses) || 0;
                 return responses < 50 && responses > 0 ? 50 : responses;
             default: return 100;
@@ -378,12 +378,12 @@ const ChoosePlanScreen = ({ navigation, route }) => {
             }
             if (responses < 50) {
                 Alert.alert(
-                    "Minimum Required", 
+                    "Minimum Required",
                     `Custom plan requires minimum 50 responses. You will be charged for 50 responses (PKR ${50 * 3.5}).`,
                     [
                         { text: "Cancel", style: "cancel" },
-                        { 
-                            text: "Continue with 50", 
+                        {
+                            text: "Continue with 50",
                             onPress: () => {
                                 setCustomResponses('50');
                                 setTimeout(() => handlePublish(), 100);
@@ -403,7 +403,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
 
         try {
             const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-            
+
             if (sessionError || !session?.user) {
                 Alert.alert("Session Expired", "Please sign in again.");
                 setIsPublishing(false);
@@ -415,11 +415,11 @@ const ChoosePlanScreen = ({ navigation, route }) => {
             const totalResponses = getSelectedPlanResponses();
 
             let demographicFilters = {};
-            
+
             if (!formData.isPublicForm) {
                 const rawFilters = formData.demographicFilters || {};
                 demographicFilters = convertToArrayFormat(rawFilters);
-                
+
                 Object.keys(demographicFilters).forEach(key => {
                     if (Array.isArray(demographicFilters[key]) && demographicFilters[key].length === 0) {
                         delete demographicFilters[key];
@@ -434,9 +434,9 @@ const ChoosePlanScreen = ({ navigation, route }) => {
                 category: formData.selectedCategory || "General",
                 is_public_form: formData.isPublicForm || false,
                 plan: selectedPlan,
-                plan_name: selectedPlan === 'basic' ? 'Basic' : 
-                         selectedPlan === 'standard' ? 'Standard' : 
-                         selectedPlan === 'premium' ? 'Premium' : 'Custom',
+                plan_name: selectedPlan === 'basic' ? 'Basic' :
+                    selectedPlan === 'standard' ? 'Standard' :
+                        selectedPlan === 'premium' ? 'Premium' : 'Custom',
                 price: totalPrice,
                 total_responses: totalResponses,
                 responses_collected: 0,
@@ -458,7 +458,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
                     .select();
 
                 if (error) throw new Error(`Failed to publish survey: ${error.message}`);
-                
+
             } else {
                 const { data, error } = await supabase
                     .from('surveys')
@@ -472,20 +472,20 @@ const ChoosePlanScreen = ({ navigation, route }) => {
             }
 
             setIsPublishing(false);
-            
+
             Alert.alert(
                 "Success! 🎉",
                 `Your survey has been published successfully!`,
                 [
-                    { 
-                        text: "View Dashboard", 
+                    {
+                        text: "View Dashboard",
                         onPress: () => {
                             navigation.navigate('CreatorDashboard', { refresh: true });
                         }
                     }
                 ]
             );
-            
+
         } catch (error) {
             setIsPublishing(false);
             console.error('❌ Publish error:', error);
@@ -493,7 +493,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
         }
     };
 
-    const bottomPadding = selectedPlan ? 160 : 0;
+    const bottomPadding = selectedPlan ? 220 : 80;
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -514,9 +514,9 @@ const ChoosePlanScreen = ({ navigation, route }) => {
                 </View>
             </LinearGradient>
 
-            <ScrollView 
+            <ScrollView
                 contentContainerStyle={[
-                    styles.scrollArea, 
+                    styles.scrollArea,
                     { paddingBottom: styles.scrollArea.paddingBottom + bottomPadding }
                 ]}
                 showsVerticalScrollIndicator={false}
@@ -529,7 +529,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
                         </Text>
                     </View>
                 </View>
-                
+
                 {/* Basic Plan */}
                 <PlanCard
                     title="Basic Plan"
@@ -592,7 +592,7 @@ const ChoosePlanScreen = ({ navigation, route }) => {
 
             </ScrollView>
 
-            <PaymentBar 
+            <PaymentBar
                 selectedPlan={selectedPlan}
                 planPrice={getSelectedPlanPrice()}
                 totalResponses={getSelectedPlanResponses()}
@@ -665,7 +665,7 @@ const styles = StyleSheet.create({
     scrollArea: {
         padding: 16,
         paddingBottom: 30,
-        alignItems: 'center', 
+        alignItems: 'center',
     },
     fullWidthItem: {
         width: '100%',
@@ -719,7 +719,7 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.1,
         shadowRadius: 8,
-        width: 310, 
+        width: 310,
     },
     selectedCard: {
         transform: [{ scale: 1.02 }],
@@ -742,7 +742,7 @@ const styles = StyleSheet.create({
     topRow: {
         flexDirection: "row",
         alignItems: "flex-start",
-        marginBottom: 8, 
+        marginBottom: 8,
     },
     iconCircle: {
         width: 50,
@@ -870,15 +870,15 @@ const styles = StyleSheet.create({
         fontSize: 15,
         textAlign: "center",
     },
-    paymentBarContainerFixed: { 
+    paymentBarContainerFixed: {
         position: 'absolute',
         bottom: 0,
         left: 0,
         right: 0,
         paddingHorizontal: 16,
-        paddingBottom: 16, 
-        backgroundColor: 'transparent', 
-        zIndex: 10, 
+        paddingBottom: 16,
+        backgroundColor: 'transparent',
+        zIndex: 10,
     },
     paymentBar: {
         backgroundColor: "#fff",

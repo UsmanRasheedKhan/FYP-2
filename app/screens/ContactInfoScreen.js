@@ -364,7 +364,7 @@ const ContactInfoScreen = ({ navigation }) => {
                             setPhoneError("");
                         }}
                         keyboardType="phone-pad"
-                        maxLength={18}
+                        maxLength={11}
                         onBlur={() => setPhoneError(validatePhoneNumber(phoneNumber))}
                         editable={!isLoading}
                     />

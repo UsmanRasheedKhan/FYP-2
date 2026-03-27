@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, 
-  View, 
-  Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  Switch, 
-  Modal, 
-  Image, 
+import {
+  StyleSheet,
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Switch,
+  Modal,
+  Image,
   Alert,
-  Platform 
+  Platform
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -21,7 +21,7 @@ import { supabase } from '../../supabaseClient';
 // ==================== HELPER FUNCTIONS ====================
 const removeUndefinedValues = (obj) => {
   if (!obj || typeof obj !== 'object') return obj;
-  
+
   const cleanObj = {};
   for (const [key, value] of Object.entries(obj)) {
     if (value !== undefined && value !== null) {
@@ -44,12 +44,12 @@ const standardizeQuestionFormat = (questions) => {
 // ==================== OPTIONS PRESERVATION FUNCTION ====================
 const preserveOptionsArray = (options) => {
   if (!options) return [];
-  
+
   // If it's already an array, preserve it exactly including empty strings
   if (Array.isArray(options)) {
     return options.map(opt => opt === null || opt === undefined ? '' : String(opt));
   }
-  
+
   // If it's an object, convert to array preserving indices
   if (typeof options === 'object') {
     const optionsObj = options;
@@ -57,12 +57,12 @@ const preserveOptionsArray = (options) => {
     const numericKeys = Object.keys(optionsObj)
       .map(key => parseInt(key))
       .filter(key => !isNaN(key));
-    
+
     if (numericKeys.length === 0) return [];
-    
+
     const maxIndex = Math.max(...numericKeys);
     const result = new Array(maxIndex + 1).fill('');
-    
+
     // Fill in existing values
     Object.entries(optionsObj).forEach(([key, value]) => {
       const index = parseInt(key);
@@ -70,10 +70,10 @@ const preserveOptionsArray = (options) => {
         result[index] = value === null || value === undefined ? '' : String(value);
       }
     });
-    
+
     return result;
   }
-  
+
   // If it's a string, try to parse JSON
   if (typeof options === 'string') {
     try {
@@ -83,7 +83,7 @@ const preserveOptionsArray = (options) => {
       return [options];
     }
   }
-  
+
   return [];
 };
 
@@ -96,65 +96,65 @@ const validateAtLeastOneRequired = (questions) => {
 // ==================== FIXED: DUPLICATE QUESTION FUNCTION (SIRF REQUIRED QUESTIONS SE) ====================
 const addDuplicateQuestionToSurvey = (questions) => {
   console.log('🔄 Adding duplicate question...');
-  
+
   if (questions.length < 1) {
     console.log('❌ Not enough questions to add duplicate');
     return { questions, duplicateQuestionIds: [] };
   }
-  
+
   // FIXED: Sirf REQUIRED questions eligible hain
   const eligibleQuestions = questions.filter(q => {
     // Skip if already duplicate or attention check
     if (q.isDuplicate || q.isAttentionCheck) return false;
-    
+
     // MUST BE REQUIRED!
     if (!q.isRequired) {
       console.log('❌ Question not required, skipping:', q.questionText);
       return false;
     }
-    
+
     // Must be multiple choice type
     if (!['multiple_choice', 'checkboxes', 'dropdown'].includes(q.questionType)) return false;
-    
+
     // Must have question text
     if (!q.questionText || q.questionText.trim().length < 3) return false;
-    
+
     // Must have options
     if (!q.options) return false;
-    
+
     // Get options array preserving empty values
     const optionsArray = preserveOptionsArray(q.options);
-    
+
     return optionsArray.length >= 2;
   });
-  
+
   if (eligibleQuestions.length === 0) {
     console.log('⚠️ No eligible REQUIRED questions for duplication');
-    
+
     // Alert to user
     Alert.alert(
       "Cannot Add Duplicate",
       "Duplicate question banane ke liye kam se kam 1 REQUIRED multiple choice question hona chahiye.\n\nKisi question ko REQUIRED karein ya pehle question add karein.",
       [{ text: "OK" }]
     );
-    
+
     return { questions, duplicateQuestionIds: [] };
   }
-  
+
   console.log(`📈 Found ${eligibleQuestions.length} eligible REQUIRED questions`);
-  
+
   // Pick random question to duplicate
   const randomIndex = Math.floor(Math.random() * eligibleQuestions.length);
   const originalQuestion = { ...eligibleQuestions[randomIndex] };
-  
+
   console.log('✅ Selected REQUIRED question for duplication:', originalQuestion.questionText);
-  
+
   // Preserve options exactly
   const originalOptions = preserveOptionsArray(originalQuestion.options);
-  
+
   // Create duplicate question ID
   const duplicateId = `dup_${originalQuestion.id}_${Date.now()}`;
-  
+
   // Create duplicate question object
   const duplicateQuestion = {
     ...originalQuestion,
@@ -168,15 +168,15 @@ const addDuplicateQuestionToSurvey = (questions) => {
     options: [...originalOptions],
     isHiddenFromCreator: false
   };
-  
+
   // Insert at random position
   const insertPosition = 1 + Math.floor(Math.random() * (questions.length - 1));
-  
+
   console.log(`📍 Inserting duplicate at position ${insertPosition + 1}`);
-  
+
   const updatedQuestions = [...questions];
   updatedQuestions.splice(insertPosition, 0, duplicateQuestion);
-  
+
   // Create duplicate question IDs array
   const duplicateQuestionIds = [{
     originalQuestionId: String(originalQuestion.id),
@@ -187,69 +187,69 @@ const addDuplicateQuestionToSurvey = (questions) => {
     insertPosition: insertPosition,
     createdAt: new Date().toISOString()
   }];
-  
+
   console.log('✅ Duplicate question added (REQUIRED)');
-  
-  return { 
-    questions: updatedQuestions, 
-    duplicateQuestionIds 
+
+  return {
+    questions: updatedQuestions,
+    duplicateQuestionIds
   };
 };
 
 // ==================== FIXED: ATTENTION CHECK FUNCTION (SIRF REQUIRED QUESTIONS SE) ====================
 const addAttentionCheckQuestion = (questions) => {
   console.log('🎯 Adding attention check question with proper spacing...');
-  
+
   if (questions.length < 3) {
     console.log('❌ Not enough questions for attention check (min 3 required)');
     return { questions, attentionCheckInfo: null };
   }
-  
+
   // FIXED: Sirf REQUIRED questions eligible hain
   const eligibleQuestions = questions.filter(q => {
     if (q.isDuplicate || q.isAttentionCheck) return false;
-    
+
     // MUST BE REQUIRED!
     if (!q.isRequired) {
       console.log('❌ Question not required, skipping:', q.questionText);
       return false;
     }
-    
+
     if (!['multiple_choice', 'checkboxes', 'dropdown'].includes(q.questionType)) return false;
-    
+
     if (!q.questionText || q.questionText.trim().length < 3) return false;
-    
+
     if (!q.options) return false;
-    
+
     const optionsArray = preserveOptionsArray(q.options);
-    
+
     return optionsArray.length >= 2;
   });
-  
+
   if (eligibleQuestions.length === 0) {
     console.log('⚠️ No eligible REQUIRED questions for attention check');
     return { questions, attentionCheckInfo: null };
   }
-  
+
   console.log(`📈 Found ${eligibleQuestions.length} eligible REQUIRED questions`);
-  
+
   // Pick random question to duplicate
   const randomIndex = Math.floor(Math.random() * eligibleQuestions.length);
   const originalQuestion = { ...eligibleQuestions[randomIndex] };
-  
+
   console.log('✅ Selected REQUIRED question for attention check:', originalQuestion.questionText);
-  
+
   // Get the index of original question in the main questions array
   const originalIndexInMain = questions.findIndex(q => q.id === originalQuestion.id);
-  
+
   console.log(`🎯 Original question at position: ${originalIndexInMain + 1}`);
-  
+
   // Preserve options exactly
   const originalOptions = preserveOptionsArray(originalQuestion.options);
-  
+
   // Create attention check question ID
   const attentionCheckId = `attn_${originalQuestion.id}_${Date.now()}`;
-  
+
   // Create the attention check question
   const attentionCheckQuestion = {
     ...originalQuestion,
@@ -262,21 +262,21 @@ const addAttentionCheckQuestion = (questions) => {
     options: [...originalOptions],
     isHiddenFromCreator: false
   };
-  
+
   // Calculate valid insert positions with at least 1 question gap
   const validPositions = [];
-  
+
   for (let i = 1; i <= questions.length; i++) {
-    if (i === originalIndexInMain || 
-        i === originalIndexInMain + 1 || 
-        i === originalIndexInMain - 1) {
+    if (i === originalIndexInMain ||
+      i === originalIndexInMain + 1 ||
+      i === originalIndexInMain - 1) {
       console.log(`❌ Position ${i} is adjacent or same (gap too small)`);
       continue;
     }
     validPositions.push(i);
     console.log(`✅ Position ${i} is valid (gap of ${Math.abs(i - originalIndexInMain)} questions)`);
   }
-  
+
   if (validPositions.length === 0) {
     console.log('⚠️ No positions with full gap, trying with at least adjacent allowed');
     for (let i = 1; i <= questions.length; i++) {
@@ -285,7 +285,7 @@ const addAttentionCheckQuestion = (questions) => {
       console.log(`⚠️ Fallback: Position ${i} is valid (may be adjacent)`);
     }
   }
-  
+
   let insertPosition;
   if (validPositions.length > 0) {
     insertPosition = validPositions[Math.floor(Math.random() * validPositions.length)];
@@ -296,10 +296,10 @@ const addAttentionCheckQuestion = (questions) => {
     );
     console.log(`⚠️ Emergency fallback: Position ${insertPosition}`);
   }
-  
+
   const gapSize = Math.abs(insertPosition - originalIndexInMain);
   console.log(`📍 Inserting attention check at position ${insertPosition + 1} (${insertPosition >= originalIndexInMain ? 'after' : 'before'} original with ${gapSize} question gap)`);
-  
+
   if (gapSize < 1) {
     console.log(`❌ ERROR: Gap size ${gapSize} is less than 1! Fixing...`);
     if (originalIndexInMain > 1) {
@@ -310,10 +310,10 @@ const addAttentionCheckQuestion = (questions) => {
     insertPosition = Math.max(1, Math.min(questions.length, insertPosition));
     console.log(`✅ Fixed: New position ${insertPosition + 1} with gap ${Math.abs(insertPosition - originalIndexInMain)}`);
   }
-  
+
   const updatedQuestions = [...questions];
   updatedQuestions.splice(insertPosition, 0, attentionCheckQuestion);
-  
+
   const attentionCheckInfo = {
     originalQuestionId: String(originalQuestion.id),
     attentionCheckQuestionId: attentionCheckId,
@@ -323,18 +323,18 @@ const addAttentionCheckQuestion = (questions) => {
     gapSize: Math.abs(insertPosition - originalIndexInMain),
     timestamp: new Date().toISOString()
   };
-  
+
   console.log(`🎉 Attention check added with gap of ${Math.abs(insertPosition - originalIndexInMain)} questions!`);
-  
-  return { 
-    questions: updatedQuestions, 
-    attentionCheckInfo 
+
+  return {
+    questions: updatedQuestions,
+    attentionCheckInfo
   };
 };
 
 // ==================== CONSTANTS ====================
 const surveyCategories = [
-  "Customer Feedback", "Market Research", "Employee Satisfaction", 
+  "Customer Feedback", "Market Research", "Employee Satisfaction",
   "Product Feedback", "Academic Research", "Event Feedback",
   "Healthcare Survey", "User Experience", "Brand Awareness", "Social Research"
 ];
@@ -380,12 +380,12 @@ const ICON_OPTIONS = [
 ];
 
 // ==================== MULTI-SELECT MODAL COMPONENT ====================
-const MultiSelectModal = ({ 
-  visible, 
-  onClose, 
-  options, 
-  selectedValues, 
-  onSelect, 
+const MultiSelectModal = ({
+  visible,
+  onClose,
+  options,
+  selectedValues,
+  onSelect,
   title,
   searchable = false
 }) => {
@@ -407,7 +407,7 @@ const MultiSelectModal = ({
     if (searchQuery.trim() === '') {
       setFilteredOptions(options);
     } else {
-      const filtered = options.filter(option => 
+      const filtered = options.filter(option =>
         option.toLowerCase().includes(searchQuery.toLowerCase())
       );
       setFilteredOptions(filtered);
@@ -535,15 +535,29 @@ const MultiSelectModal = ({
   );
 };
 
-// ==================== INTERESTS MODAL COMPONENT ====================
-const InterestsModal = ({ 
-  visible, 
-  onClose, 
-  selectedInterests, 
-  onSelect 
+const INTERESTS_OPTIONS = [
+  'Sports', 'Reading', 'Arts & Culture', 'Travelling', 'Fitness',
+  'Digital', 'Gardening', 'Food', 'Streaming & TV', 'Finance & Investing',
+  'Fashion & Style', 'Automotive'
+];
+
+const InterestsModal = ({
+  visible,
+  onClose,
+  selectedInterests,
+  onSelect
 }) => {
-  // Keep your existing InterestsModal implementation
-  return null; // Replace with your actual implementation
+  return (
+    <MultiSelectModal
+      visible={visible}
+      onClose={onClose}
+      options={INTERESTS_OPTIONS}
+      selectedValues={selectedInterests}
+      onSelect={onSelect}
+      title="Select Interests"
+      searchable={true}
+    />
+  );
 };
 
 // ==================== MAIN COMPONENT ====================
@@ -551,35 +565,35 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const [isPublicForm, setIsPublicForm] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
-  
+
   const [formHeading, setFormHeading] = useState('');
   const [formDescription, setFormDescription] = useState('');
-  
+
   const [estimatedTime, setEstimatedTime] = useState(300);
   const [minTimeThreshold, setMinTimeThreshold] = useState(60);
   const [maxTimeThreshold, setMaxTimeThreshold] = useState(540);
-  
+
   const [selectedGenders, setSelectedGenders] = useState([]);
   const [showGenderModal, setShowGenderModal] = useState(false);
-  
+
   const [selectedAges, setSelectedAges] = useState([]);
   const [showAgeModal, setShowAgeModal] = useState(false);
-  
+
   const [selectedMaritalStatuses, setSelectedMaritalStatuses] = useState([]);
   const [showMaritalStatusModal, setShowMaritalStatusModal] = useState(false);
-  
+
   const [selectedLocations, setSelectedLocations] = useState([]);
   const [showLocationModal, setShowLocationModal] = useState(false);
-  
+
   const [selectedEducations, setSelectedEducations] = useState([]);
   const [showEducationModal, setShowEducationModal] = useState(false);
-  
+
   const [selectedProfessions, setSelectedProfessions] = useState([]);
   const [showProfessionModal, setShowProfessionModal] = useState(false);
-  
+
   const [selectedSalaries, setSelectedSalaries] = useState([]);
   const [showSalaryModal, setShowSalaryModal] = useState(false);
-  
+
   const [selectedInterests, setSelectedInterests] = useState([]);
   const [showInterestsModal, setShowInterestsModal] = useState(false);
 
@@ -593,7 +607,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       media: null
     }
   ]);
-  
+
   const [showQuestionTypeModal, setShowQuestionTypeModal] = useState(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
 
@@ -609,7 +623,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
   const [isSaving, setIsSaving] = useState(false);
   const [draftId, setDraftId] = useState(null);
-  
+
   const [duplicateQuestionIds, setDuplicateQuestionIds] = useState([]);
   const [attentionCheckInfo, setAttentionCheckInfo] = useState(null);
 
@@ -634,40 +648,40 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   useEffect(() => {
     const loadDraftData = async () => {
       const draftData = route.params?.draftData;
-      
+
       if (draftData) {
         console.log('🔍 Loading draft data for editing');
         console.log('🔍 Demographic filters from DB:', draftData.demographicFilters);
-        
+
         setFormHeading(draftData.formHeading || '');
         setFormDescription(draftData.formDescription || '');
         setSelectedCategory(draftData.selectedCategory || null);
         setIsPublicForm(draftData.isPublicForm || false);
-        
+
         setEstimatedTime(draftData.estimated_completion_time || 300);
         setMinTimeThreshold(draftData.min_time_threshold || Math.max(60, (draftData.estimated_completion_time || 300) - 240));
         setMaxTimeThreshold(draftData.max_time_threshold || (draftData.estimated_completion_time || 300) + 240);
-        
+
         if (draftData.id) {
           setDraftId(draftData.id.toString());
         }
-        
+
         if (draftData.duplicate_question_ids) {
           setDuplicateQuestionIds(draftData.duplicate_question_ids);
         }
-        
+
         if (draftData.attention_check_info) {
           setAttentionCheckInfo(draftData.attention_check_info);
         }
-        
+
         // Transform questions while preserving empty options
         const rawQuestions = standardizeQuestionFormat(draftData.questions || []);
         console.log('📊 Raw questions from draft:', rawQuestions.length);
-        
+
         const transformedQuestions = rawQuestions.map((question, index) => {
           // Use preserveOptionsArray to keep empty options
           let optionsArray = preserveOptionsArray(question.options);
-          
+
           // For multiple choice types, ensure at least 3 options but preserve existing ones
           if (['multiple_choice', 'checkboxes', 'dropdown'].includes(question.questionType)) {
             if (optionsArray.length === 0) {
@@ -677,7 +691,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
               optionsArray = [...optionsArray];
             }
           }
-        
+
           const transformed = {
             id: question.id || index + 1,
             questionText: question.questionText || '',
@@ -690,7 +704,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             originalQuestionId: question.originalQuestionId || null,
             originalQuestionText: question.originalQuestionText || null
           };
-          
+
           // Debug log for options
           if (['multiple_choice', 'checkboxes', 'dropdown'].includes(question.questionType)) {
             console.log(`Q${index + 1} options loaded:`, {
@@ -699,10 +713,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
               options: optionsArray
             });
           }
-          
+
           return transformed;
         });
-        
+
         if (transformedQuestions.length === 0) {
           transformedQuestions.push({
             id: 1,
@@ -713,13 +727,13 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             media: null
           });
         }
-        
+
         setQuestions(transformedQuestions);
-        
+
         // Load demographic filters
         if (draftData.demographicFilters) {
           const filters = draftData.demographicFilters;
-          
+
           setSelectedGenders(extractFilterValues(filters.genders));
           setSelectedAges(extractFilterValues(filters.ages));
           setSelectedMaritalStatuses(extractFilterValues(filters.marital_statuses));
@@ -727,7 +741,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           setSelectedEducations(extractFilterValues(filters.educations));
           setSelectedProfessions(extractFilterValues(filters.professions));
           setSelectedSalaries(extractFilterValues(filters.salaries));
-          
+
           if (filters.interests) {
             if (Array.isArray(filters.interests)) {
               setSelectedInterests(filters.interests);
@@ -751,7 +765,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         if (status !== 'granted') {
           console.log('Media library permission not granted');
         }
-      } catch (e) {}
+      } catch (e) { }
     })();
   }, []);
 
@@ -763,8 +777,8 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         "Public forms are visible to ALL users. All demographic filters will be removed.",
         [
           { text: "Cancel", style: "cancel" },
-          { 
-            text: "Continue", 
+          {
+            text: "Continue",
             onPress: () => {
               setIsPublicForm(true);
               setSelectedGenders([]);
@@ -807,11 +821,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
     questions.forEach((question, index) => {
       const questionErrors = {};
-      
+
       if (!question.questionText.trim()) {
         questionErrors.text = true;
       }
-      
+
       if (['multiple_choice', 'checkboxes', 'dropdown'].includes(question.questionType)) {
         // Check for empty options properly
         const emptyOptions = question.options.some(option => !option || option.trim() === '');
@@ -819,7 +833,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           questionErrors.options = true;
         }
       }
-      
+
       if (Object.keys(questionErrors).length > 0) {
         errors.questions[index] = questionErrors;
       }
@@ -861,7 +875,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
     const currentQuestion = updatedQuestions[currentQuestionIndex];
     const hasEmptyOptions = currentQuestion.options.some(option => !option || option.trim() === '');
-    
+
     if (validationErrors.questions[currentQuestionIndex]?.options && !hasEmptyOptions) {
       setValidationErrors(prev => ({
         ...prev,
@@ -935,7 +949,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       };
       setQuestions([resetQuestion]);
       setCurrentQuestionIndex(0);
-      
+
       setValidationErrors(prev => ({
         ...prev,
         questions: {}
@@ -949,7 +963,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
     const newValidationErrors = { ...validationErrors.questions };
     delete newValidationErrors[indexToRemove];
-    
+
     const reindexedErrors = {};
     Object.keys(newValidationErrors).forEach(key => {
       const oldIndex = parseInt(key);
@@ -1001,7 +1015,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const renderSelectedChips = (selectedArray, onRemove, color = '#FF7800') => {
     const safeArray = Array.isArray(selectedArray) ? selectedArray : [];
     if (safeArray.length === 0) return null;
-    
+
     return (
       <View style={styles.selectedChipsContainer}>
         {safeArray.map((item, index) => {
@@ -1011,7 +1025,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
               <Text style={[styles.chipText, { color }]} numberOfLines={1} ellipsizeMode="tail">
                 {displayText}
               </Text>
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => onRemove(item)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
@@ -1088,20 +1102,20 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const saveDraftToSupabase = async (questionsToSave = questions) => {
     try {
       console.log('=== SAVE DRAFT STARTED ===');
-      
+
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
+
       if (userError || !user) {
         throw new Error("User not authenticated. Please sign in again.");
       }
-      
+
       const userId = user.id;
-      
+
       const minTime = Math.max(60, estimatedTime - 240);
       const maxTime = estimatedTime + 240;
-      
+
       let demographicFilters = {};
-      
+
       if (!isPublicForm) {
         demographicFilters = {
           genders: selectedGenders.length > 0 ? selectedGenders : null,
@@ -1113,7 +1127,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           salaries: selectedSalaries.length > 0 ? selectedSalaries : null,
           interests: selectedInterests.length > 0 ? selectedInterests : null
         };
-        
+
         // Remove null values
         Object.keys(demographicFilters).forEach(key => {
           if (demographicFilters[key] === null) {
@@ -1128,11 +1142,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       let finalQuestions = [...questionsToSave];
       let finalDuplicateQuestionIds = [...duplicateQuestionIds];
       let finalAttentionCheckInfo = attentionCheckInfo;
-      
+
       finalQuestions = finalQuestions.filter(q => !q.isDuplicate && !q.isAttentionCheck);
       finalDuplicateQuestionIds = [];
       finalAttentionCheckInfo = null;
-      
+
       console.log('🎯 Adding attention check (automatically)...');
       const result = addAttentionCheckQuestion(finalQuestions);
       finalQuestions = result.questions;
@@ -1141,10 +1155,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       // Prepare questions with preserved options
       const preparedQuestions = finalQuestions.map(q => {
         const cleanQuestion = removeUndefinedValues(q);
-        
+
         // Preserve options exactly as they are
         let optionsArray = preserveOptionsArray(cleanQuestion.options);
-        
+
         // For multiple choice types, ensure at least 2 options but preserve existing ones
         if (['multiple_choice', 'checkboxes', 'dropdown'].includes(cleanQuestion.questionType)) {
           if (optionsArray.length < 2) {
@@ -1155,7 +1169,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             }
           }
         }
-        
+
         return {
           ...cleanQuestion,
           options: optionsArray,
@@ -1205,18 +1219,18 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       }
 
       console.log('✅ Draft saved successfully!');
-      
+
       const savedId = data?.[0]?.id;
       if (!savedId) {
         throw new Error("No ID returned from database");
       }
-      
+
       setQuestions(finalQuestions);
       setDuplicateQuestionIds(finalDuplicateQuestionIds);
       setAttentionCheckInfo(finalAttentionCheckInfo);
-      
+
       return savedId.toString();
-      
+
     } catch (error) {
       console.error('❌ Error saving draft to Supabase:', error);
       throw error;
@@ -1226,20 +1240,20 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const updateDraftInSupabase = async (questionsToSave = questions) => {
     try {
       console.log('=== UPDATE DRAFT STARTED ===');
-      
+
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
+
       if (userError || !user) {
         throw new Error("User not authenticated. Please sign in again.");
       }
-      
+
       const userId = user.id;
-      
+
       const minTime = Math.max(60, estimatedTime - 240);
       const maxTime = estimatedTime + 240;
-      
+
       let demographicFilters = {};
-      
+
       if (!isPublicForm) {
         demographicFilters = {
           genders: selectedGenders.length > 0 ? selectedGenders : null,
@@ -1251,7 +1265,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           salaries: selectedSalaries.length > 0 ? selectedSalaries : null,
           interests: selectedInterests.length > 0 ? selectedInterests : null
         };
-        
+
         Object.keys(demographicFilters).forEach(key => {
           if (demographicFilters[key] === null) {
             delete demographicFilters[key];
@@ -1264,11 +1278,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       let finalQuestions = [...questionsToSave];
       let finalDuplicateQuestionIds = [...duplicateQuestionIds];
       let finalAttentionCheckInfo = attentionCheckInfo;
-      
+
       finalQuestions = finalQuestions.filter(q => !q.isDuplicate && !q.isAttentionCheck);
       finalDuplicateQuestionIds = [];
       finalAttentionCheckInfo = null;
-      
+
       console.log('🎯 Adding attention check (automatically)...');
       const result = addAttentionCheckQuestion(finalQuestions);
       finalQuestions = result.questions;
@@ -1277,10 +1291,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       // Prepare questions with preserved options
       const preparedQuestions = finalQuestions.map(q => {
         const cleanQuestion = removeUndefinedValues(q);
-        
+
         // Preserve options exactly as they are
         let optionsArray = preserveOptionsArray(cleanQuestion.options);
-        
+
         // For multiple choice types, ensure at least 2 options but preserve existing ones
         if (['multiple_choice', 'checkboxes', 'dropdown'].includes(cleanQuestion.questionType)) {
           if (optionsArray.length < 2) {
@@ -1291,7 +1305,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             }
           }
         }
-        
+
         return {
           ...cleanQuestion,
           options: optionsArray,
@@ -1333,13 +1347,13 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       }
 
       console.log('✅ Draft updated successfully!');
-      
+
       setQuestions(finalQuestions);
       setDuplicateQuestionIds(finalDuplicateQuestionIds);
       setAttentionCheckInfo(finalAttentionCheckInfo);
-      
+
       return draftId;
-      
+
     } catch (error) {
       console.error('❌ Error updating draft in Supabase:', error);
       throw error;
@@ -1350,7 +1364,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   const handleSaveDraft = async () => {
     try {
       if (isSaving) return;
-      
+
       // CHECK: At least one required question
       if (!validateAtLeastOneRequired(questions)) {
         Alert.alert(
@@ -1361,10 +1375,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         setIsSaving(false);
         return;
       }
-      
+
       setIsSaving(true);
       console.log('=== SAVE DRAFT ACTION ===');
-      
+
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
         Alert.alert(
@@ -1375,9 +1389,9 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         setIsSaving(false);
         return;
       }
-      
+
       let savedDraftId;
-      
+
       if (draftId) {
         console.log('Updating existing draft...');
         savedDraftId = await updateDraftInSupabase();
@@ -1389,8 +1403,8 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             "Please fill at least:\n• Form Heading\n• Category\n\nYou can save as draft, but these are required to publish.",
             [
               { text: "Cancel", style: "cancel", onPress: () => setIsSaving(false) },
-              { 
-                text: "Save Anyway", 
+              {
+                text: "Save Anyway",
                 onPress: async () => {
                   try {
                     console.log('Saving draft without required fields...');
@@ -1398,10 +1412,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     console.log('Draft saved with ID:', newDraftId);
                     setDraftId(newDraftId);
                     Alert.alert(
-                      "Draft Saved", 
+                      "Draft Saved",
                       "Draft saved successfully!",
-                      [{ 
-                        text: "OK", 
+                      [{
+                        text: "OK",
                         onPress: () => navigation.navigate('CreatorDashboard')
                       }]
                     );
@@ -1421,17 +1435,17 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           setDraftId(savedDraftId);
         }
       }
-      
+
       console.log('Draft saved/updated with ID:', savedDraftId);
       Alert.alert(
-        "Draft Saved", 
+        "Draft Saved",
         draftId ? "Draft updated successfully!" : "Draft saved successfully!",
-        [{ 
-          text: "OK", 
+        [{
+          text: "OK",
           onPress: () => navigation.navigate('CreatorDashboard')
         }]
       );
-      
+
     } catch (error) {
       console.error('=== SAVE DRAFT ERROR ===');
       console.error('Error message:', error.message);
@@ -1452,7 +1466,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       );
       return;
     }
-    
+
     // CHECK: At least one required question
     if (!validateAtLeastOneRequired(questions)) {
       Alert.alert(
@@ -1462,7 +1476,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       );
       return;
     }
-    
+
     if (!validateFormForPreview()) {
       Alert.alert(
         "Validation Error",
@@ -1479,14 +1493,14 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
     try {
       let finalQuestions = [...questions];
       let finalAttentionInfo = attentionCheckInfo;
-      
+
       console.log('🎯 Adding attention check for preview...');
       const result = addAttentionCheckQuestion(finalQuestions);
       finalQuestions = result.questions;
       finalAttentionInfo = result.attentionCheckInfo;
-      
+
       let previewDraftId = draftId;
-      
+
       if (!draftId) {
         console.log('No existing draft, creating new one for preview...');
         previewDraftId = await saveDraftToSupabase(finalQuestions);
@@ -1495,13 +1509,13 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         console.log('Updating existing draft for preview...');
         previewDraftId = await updateDraftInSupabase(finalQuestions);
       }
-      
+
       if (!previewDraftId) {
         throw new Error("Draft saved/updated but no ID returned");
       }
-      
+
       const safeDraftId = previewDraftId.toString();
-      
+
       const formData = {
         id: safeDraftId,
         formHeading: formHeading.trim() || "Untitled Survey",
@@ -1527,16 +1541,16 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
       };
 
       console.log('Navigating to Preview with draft ID:', safeDraftId);
-      
-      navigation.navigate('PreviewScreen', { 
+
+      navigation.navigate('PreviewScreen', {
         formData,
         draftId: safeDraftId
       });
-      
+
     } catch (error) {
       console.error('Error saving draft for preview:', error);
       Alert.alert(
-        "Save Failed", 
+        "Save Failed",
         `Could not save draft: ${error.message}\n\nPlease try saving manually first.`
       );
     }
@@ -1544,7 +1558,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
   const getDraftDisplayText = () => {
     if (!draftId) return '';
-    
+
     try {
       const draftIdStr = String(draftId);
       if (draftIdStr.length > 8) {
@@ -1560,7 +1574,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   // ==================== RENDER HELPERS ====================
   const renderDropdown = (options, selectedValue, showDropdown, setShowDropdown, onSelect, placeholder, disabled = false) => (
     <View style={styles.dropdownWrapper}>
-      <TouchableOpacity 
+      <TouchableOpacity
         style={[
           styles.dropdownInput,
           disabled && styles.disabledDropdown
@@ -1578,16 +1592,16 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         ]}>
           {selectedValue || placeholder}
         </Text>
-        <MaterialIcons 
-          name={showDropdown ? "keyboard-arrow-up" : "keyboard-arrow-down"} 
-          size={24} 
-          color={disabled ? "#ccc" : "#aaa"} 
+        <MaterialIcons
+          name={showDropdown ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+          size={24}
+          color={disabled ? "#ccc" : "#aaa"}
         />
       </TouchableOpacity>
 
       {showDropdown && !disabled && (
         <View style={styles.dropdownOptions}>
-          <ScrollView 
+          <ScrollView
             style={styles.dropdownScrollView}
             nestedScrollEnabled={true}
             showsVerticalScrollIndicator={true}
@@ -1626,15 +1640,15 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
     return (
       <>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.questionTypeDropdown}
           onPress={() => setShowQuestionTypeModal(true)}
           activeOpacity={0.7}
         >
-          <MaterialCommunityIcons 
-            name={selectedQuestionType?.icon} 
-            size={20} 
-            color="#FF7800" 
+          <MaterialCommunityIcons
+            name={selectedQuestionType?.icon}
+            size={20}
+            color="#FF7800"
           />
           <Text style={styles.questionTypeDropdownText} numberOfLines={1}>
             {selectedQuestionType?.name}
@@ -1648,7 +1662,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           animationType="fade"
           onRequestClose={() => setShowQuestionTypeModal(false)}
         >
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.modalOverlay}
             activeOpacity={1}
             onPress={() => setShowQuestionTypeModal(false)}
@@ -1660,8 +1674,8 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                   <MaterialIcons name="close" size={24} color="#666" />
                 </TouchableOpacity>
               </View>
-              
-              <ScrollView 
+
+              <ScrollView
                 showsVerticalScrollIndicator={true}
                 persistentScrollbar={true}
                 style={{ maxHeight: 400 }}
@@ -1677,10 +1691,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       ]}
                       onPress={() => {
                         const updatedQuestions = [...questions];
-                        
+
                         // Preserve options when changing question type
                         let newOptions = updatedQuestions[currentQuestionIndex].options;
-                        
+
                         // If switching to/from multiple choice, ensure proper options
                         if (['multiple_choice', 'checkboxes', 'dropdown'].includes(questionType.id)) {
                           if (!newOptions || newOptions.length === 0) {
@@ -1689,7 +1703,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                             newOptions = preserveOptionsArray(newOptions);
                           }
                         }
-                        
+
                         updatedQuestions[currentQuestionIndex] = {
                           ...updatedQuestions[currentQuestionIndex],
                           questionType: questionType.id,
@@ -1699,10 +1713,10 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                         setShowQuestionTypeModal(false);
                       }}
                     >
-                      <MaterialCommunityIcons 
-                        name={questionType.icon} 
-                        size={24} 
-                        color={isSelected ? "#FF7800" : "#666"} 
+                      <MaterialCommunityIcons
+                        name={questionType.icon}
+                        size={24}
+                        color={isSelected ? "#FF7800" : "#666"}
                       />
                       <View style={styles.questionTypeModalInfo}>
                         <Text style={[
@@ -1734,14 +1748,16 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
   // ==================== RENDER ====================
   return (
     <View style={styles.container}>
-      
+
       <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
         <MaterialIcons name="arrow-back" size={28} color="#444" />
       </TouchableOpacity>
 
-      <ScrollView 
+      <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        nestedScrollEnabled={true}
+        keyboardShouldPersistTaps="handled"
       >
 
         <View style={styles.header}>
@@ -1794,7 +1810,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           </Text>
           <TextInput
             style={[
-              styles.textInput, 
+              styles.textInput,
               styles.multilineInput,
               validationErrors.formDescription && styles.errorInput
             ]}
@@ -1808,7 +1824,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           {validationErrors.formDescription && (
             <Text style={styles.errorText}>Form description cannot be empty</Text>
           )}
-          
+
           <Text style={styles.inputLabel}>
             Category {validationErrors.category && <Text style={styles.requiredAsterisk}>*</Text>}
           </Text>
@@ -1829,7 +1845,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
               <MaterialCommunityIcons name="timer-outline" size={22} color="#FF7800" />
               <Text style={styles.settingsTitle}>Estimated Completion Time</Text>
             </View>
-            
+
             <Text style={styles.inputLabel}>Time Required (in minutes)</Text>
             <View style={styles.timeInputContainer}>
               <TextInput
@@ -1846,7 +1862,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
               <Text style={styles.timeUnit}>minutes</Text>
             </View>
             <Text style={styles.timeHint}>
-              ⏱️ Estimated completion time: {Math.round(estimatedTime/60)} minutes
+              ⏱️ Estimated completion time: {Math.round(estimatedTime / 60)} minutes
             </Text>
           </View>
 
@@ -1893,7 +1909,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                 <View style={styles.filterRow}>
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Gender</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowGenderModal(true)}
                     >
@@ -1902,7 +1918,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedGenders, (item) => 
+                    {renderSelectedChips(selectedGenders, (item) =>
                       setSelectedGenders(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(g => g !== item);
@@ -1912,7 +1928,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Age Range</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowAgeModal(true)}
                     >
@@ -1921,7 +1937,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedAges, (item) => 
+                    {renderSelectedChips(selectedAges, (item) =>
                       setSelectedAges(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(a => a !== item);
@@ -1929,11 +1945,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     )}
                   </View>
                 </View>
-                
+
                 <View style={styles.filterRow}>
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Marital Status</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowMaritalStatusModal(true)}
                     >
@@ -1942,7 +1958,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedMaritalStatuses, (item) => 
+                    {renderSelectedChips(selectedMaritalStatuses, (item) =>
                       setSelectedMaritalStatuses(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(m => m !== item);
@@ -1952,7 +1968,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Location</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowLocationModal(true)}
                     >
@@ -1961,7 +1977,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedLocations, (item) => 
+                    {renderSelectedChips(selectedLocations, (item) =>
                       setSelectedLocations(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(l => l !== item);
@@ -1969,11 +1985,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     )}
                   </View>
                 </View>
-                
+
                 <View style={styles.filterRow}>
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Education</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowEducationModal(true)}
                     >
@@ -1982,7 +1998,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedEducations, (item) => 
+                    {renderSelectedChips(selectedEducations, (item) =>
                       setSelectedEducations(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(e => e !== item);
@@ -1992,7 +2008,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Profession</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowProfessionModal(true)}
                     >
@@ -2001,7 +2017,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedProfessions, (item) => 
+                    {renderSelectedChips(selectedProfessions, (item) =>
                       setSelectedProfessions(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(p => p !== item);
@@ -2009,11 +2025,11 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     )}
                   </View>
                 </View>
-                
+
                 <View style={styles.filterRow}>
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Salary Range</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowSalaryModal(true)}
                     >
@@ -2022,7 +2038,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    {renderSelectedChips(selectedSalaries, (item) => 
+                    {renderSelectedChips(selectedSalaries, (item) =>
                       setSelectedSalaries(prev => {
                         const currentArray = Array.isArray(prev) ? prev : [];
                         return currentArray.filter(s => s !== item);
@@ -2032,7 +2048,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
 
                   <View style={styles.filterInputGroup}>
                     <Text style={styles.filterLabel}>Interest & Hobbies</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.modalSelector}
                       onPress={() => setShowInterestsModal(true)}
                     >
@@ -2041,7 +2057,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       </Text>
                       <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
                     </TouchableOpacity>
-                    
+
                     {renderSelectedChips(selectedInterests, removeInterest, '#FF7800')}
                   </View>
                 </View>
@@ -2051,7 +2067,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         </View>
 
         {/* QUESTION BUILDER SECTION */}
-        <View style={[styles.sectionCard, {marginTop: 20}]}>
+        <View style={[styles.sectionCard, { marginTop: 20 }]}>
           <View style={styles.sectionHeaderContainer}>
             <MaterialCommunityIcons name="help-circle-outline" size={24} color="#FF7800" />
             <View style={styles.sectionHeaderText}>
@@ -2067,7 +2083,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.questionNavigation}>
               {questions.map((question, index) => {
                 const hasErrors = validationErrors.questions[index];
-                
+
                 return (
                   <TouchableOpacity
                     key={question.id}
@@ -2095,7 +2111,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
           )}
 
           <View style={styles.questionCard}>
-            
+
             <View style={styles.questionCardHeader}>
               <TouchableOpacity style={styles.dragHandle}>
                 <MaterialIcons name="drag-handle" size={20} color="#ccc" />
@@ -2135,7 +2151,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             {validationErrors.questions[currentQuestionIndex]?.text && (
               <Text style={styles.errorText}>Question cannot be empty</Text>
             )}
-            
+
             <Text style={styles.inputLabel}>Question Type</Text>
             {renderQuestionTypeDropdown()}
 
@@ -2151,7 +2167,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                   const letter = String.fromCharCode(65 + optionIndex);
                   const badgeColor = optionBadgeColors[optionIndex % optionBadgeColors.length];
                   const isEmptyOption = !option || option.trim() === '';
-                  
+
                   return (
                     <View key={optionIndex} style={[
                       styles.optionRow,
@@ -2160,12 +2176,12 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                       <View style={[styles.optionBadge, { backgroundColor: badgeColor }]}>
                         <Text style={styles.optionBadgeText}>{letter}</Text>
                       </View>
-                      <TextInput 
+                      <TextInput
                         style={[
                           styles.optionInput,
                           isEmptyOption && validationErrors.questions[currentQuestionIndex]?.options && styles.errorInput
-                        ]} 
-                        placeholder={`Option ${optionIndex + 1}`} 
+                        ]}
+                        placeholder={`Option ${optionIndex + 1}`}
                         placeholderTextColor="#aaa"
                         value={option}
                         onChangeText={(text) => updateOptionText(optionIndex, text)}
@@ -2178,7 +2194,7 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
                     </View>
                   );
                 })}
-                
+
                 <TouchableOpacity style={styles.addOptionButtonDashed} onPress={addNewOption}>
                   <Text style={styles.addOptionTextDashed}>+ Add Option</Text>
                 </TouchableOpacity>
@@ -2236,8 +2252,8 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
         </View>
 
         <View style={styles.bottomActionsContainer}>
-          <TouchableOpacity 
-            style={[styles.previewButton, isSaving && styles.disabledButton]} 
+          <TouchableOpacity
+            style={[styles.previewButton, isSaving && styles.disabledButton]}
             onPress={handlePreview}
             disabled={isSaving}
           >
@@ -2247,8 +2263,8 @@ const CreateNewSurveyScreen = ({ navigation, route }) => {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={[styles.saveDraftButton, isSaving && styles.disabledButton]} 
+          <TouchableOpacity
+            style={[styles.saveDraftButton, isSaving && styles.disabledButton]}
             onPress={handleSaveDraft}
             disabled={isSaving}
           >
@@ -3431,7 +3447,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#FF6B6B',
   },
-  
+
   selectedPanelFixed: {
     backgroundColor: '#fff',
     borderRadius: 10,

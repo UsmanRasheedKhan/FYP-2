@@ -23,12 +23,12 @@ const PublishedSurveysScreen = () => {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const route = useRoute();
-  
+
   const [publishedSurveys, setPublishedSurveys] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedSurvey, setSelectedSurvey] = useState(null);
   const [currentUserId, setCurrentUserId] = useState(null);
-  
+
   // ✅ NEW: Statistics Modal State
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [selectedSurveyStats, setSelectedSurveyStats] = useState(null);
@@ -38,7 +38,7 @@ const PublishedSurveysScreen = () => {
   useEffect(() => {
     if (isFocused) {
       loadCurrentUser();
-      
+
       // Check if we need to show statistics from dashboard
       if (route.params?.showStats) {
         handleViewDetailedStats();
@@ -60,10 +60,10 @@ const PublishedSurveysScreen = () => {
   // ✅ NEW: Load overall statistics
   const loadOverallStatistics = async () => {
     if (!currentUserId) return;
-    
+
     try {
       setLoadingStats(true);
-      
+
       // Get all surveys by this creator
       const { data: surveys, error: surveysError } = await supabase
         .from('surveys')
@@ -77,7 +77,7 @@ const PublishedSurveysScreen = () => {
       }
 
       const surveyIds = surveys.map(s => s.id);
-      
+
       // Get all responses for these surveys
       const { data: responses, error: responsesError } = await supabase
         .from('survey_responses')
@@ -93,24 +93,24 @@ const PublishedSurveysScreen = () => {
       let totalResponses = responses?.length || 0;
       let validResponses = responses?.filter(r => r.is_valid_response === true).length || 0;
       let rejectedResponses = responses?.filter(r => r.is_valid_response === false).length || 0;
-      
+
       let timeValidationFailed = responses?.filter(r => r.time_validation_passed === false).length || 0;
       let attentionCheckFailed = responses?.filter(r => r.attention_check_passed === false).length || 0;
       let otherReasons = rejectedResponses - (timeValidationFailed + attentionCheckFailed);
-      
+
       let totalEarnings = responses
         ?.filter(r => r.payment_status === 'paid')
         .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
-      
+
       // Calculate average time taken
       const validTimes = responses
         ?.filter(r => r.is_valid_response === true && r.time_taken_seconds)
         .map(r => r.time_taken_seconds) || [];
-      
-      const avgTimeSeconds = validTimes.length > 0 
+
+      const avgTimeSeconds = validTimes.length > 0
         ? Math.round(validTimes.reduce((a, b) => a + b, 0) / validTimes.length)
         : 0;
-      
+
       const stats = {
         totalResponses,
         validResponses,
@@ -124,10 +124,10 @@ const PublishedSurveysScreen = () => {
         surveysWithAttentionCheck: surveys.filter(s => s.attention_check_enabled === true).length,
         surveysWithTimeValidation: surveys.filter(s => s.quality_validation_enabled !== false).length,
       };
-      
+
       setSelectedSurveyStats(stats);
       setShowStatsModal(true);
-      
+
     } catch (error) {
       console.error('Error loading overall statistics:', error);
       Alert.alert("Error", "Failed to load statistics");
@@ -140,7 +140,7 @@ const PublishedSurveysScreen = () => {
   const loadSurveyStatistics = async (surveyId) => {
     try {
       setLoadingStats(true);
-      
+
       // Get survey details
       const { data: survey, error: surveyError } = await supabase
         .from('surveys')
@@ -164,31 +164,31 @@ const PublishedSurveysScreen = () => {
       const totalResponses = responses?.length || 0;
       const validResponses = responses?.filter(r => r.is_valid_response === true).length || 0;
       const rejectedResponses = responses?.filter(r => r.is_valid_response === false).length || 0;
-      
+
       const timeValidationFailed = responses?.filter(r => r.time_validation_passed === false).length || 0;
       const attentionCheckFailed = responses?.filter(r => r.attention_check_passed === false).length || 0;
       const otherReasons = rejectedResponses - (timeValidationFailed + attentionCheckFailed);
-      
+
       const totalPaid = responses
         ?.filter(r => r.payment_status === 'paid')
         .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
-      
+
       const totalPending = responses
         ?.filter(r => r.payment_status === 'pending')
         .reduce((sum, r) => sum + (r.reward_amount || 0), 0) || 0;
-      
+
       // Calculate time statistics
       const validTimes = responses
         ?.filter(r => r.is_valid_response === true && r.time_taken_seconds)
         .map(r => r.time_taken_seconds) || [];
-      
-      const avgTimeSeconds = validTimes.length > 0 
+
+      const avgTimeSeconds = validTimes.length > 0
         ? Math.round(validTimes.reduce((a, b) => a + b, 0) / validTimes.length)
         : 0;
-      
+
       const minTimeSeconds = validTimes.length > 0 ? Math.min(...validTimes) : 0;
       const maxTimeSeconds = validTimes.length > 0 ? Math.max(...validTimes) : 0;
-      
+
       // Get attention check mismatch details
       const attentionCheckMismatches = responses
         ?.filter(r => r.attention_check_mismatches > 0)
@@ -221,7 +221,7 @@ const PublishedSurveysScreen = () => {
       };
 
       setSelectedSurveyStats(stats);
-      
+
     } catch (error) {
       console.error('Error loading survey statistics:', error);
       Alert.alert("Error", "Failed to load survey statistics");
@@ -234,20 +234,20 @@ const PublishedSurveysScreen = () => {
   const loadCurrentUser = async () => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       if (!session?.user) {
         Alert.alert("Session Expired", "Please sign in again");
         navigation.navigate('SignIn');
         return;
       }
-      
+
       const userId = session.user.id;
       setCurrentUserId(userId);
       console.log('👤 Current User ID:', userId.substring(0, 8) + '...');
-      
+
       // Now load surveys for this user
       await loadPublishedSurveys(userId);
-      
+
     } catch (error) {
       console.error('Error loading user:', error);
       Alert.alert("Error", "Failed to load user session");
@@ -258,22 +258,22 @@ const PublishedSurveysScreen = () => {
   const loadPublishedSurveys = async (userId) => {
     try {
       setRefreshing(true);
-      
+
       // ✅ GET JWT TOKEN
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token;
-      
+
       if (!token) {
         Alert.alert("Session Expired", "Please sign in again");
         return;
       }
-      
+
       console.log('🔍 Fetching published surveys for user:', userId.substring(0, 8) + '...');
-      
+
       // ✅ IMPORTANT: Filter by BOTH status=published AND user_id=currentUser
       // Using RPC for better filtering or direct query
       const response = await fetch(
-        `${SUPABASE_URL}/rest/v1/surveys?select=*&and=(status.eq.published,user_id.eq.${userId})&order=created_at.desc`, 
+        `${SUPABASE_URL}/rest/v1/surveys?select=*&and=(status.eq.published,user_id.eq.${userId})&order=created_at.desc`,
         {
           method: 'GET',
           headers: {
@@ -285,12 +285,12 @@ const PublishedSurveysScreen = () => {
       );
 
       console.log('Response status:', response.status);
-      
+
       if (!response.ok) {
         // Try alternative query format
         console.log('Trying alternative query format...');
         const altResponse = await fetch(
-          `${SUPABASE_URL}/rest/v1/surveys?select=*&status=eq.published&user_id=eq.${userId}&order=created_at.desc`, 
+          `${SUPABASE_URL}/rest/v1/surveys?select=*&status=eq.published&user_id=eq.${userId}&order=created_at.desc`,
           {
             method: 'GET',
             headers: {
@@ -300,13 +300,13 @@ const PublishedSurveysScreen = () => {
             }
           }
         );
-        
+
         if (!altResponse.ok) {
           const errorText = await altResponse.text();
           console.error('Error Response:', errorText);
           throw new Error(`Failed to fetch surveys: ${altResponse.status}`);
         }
-        
+
         const surveys = await altResponse.json();
         console.log('✅ Published Surveys fetched (alternative):', surveys.length);
         processSurveys(surveys);
@@ -315,10 +315,10 @@ const PublishedSurveysScreen = () => {
         console.log('✅ Published Surveys fetched:', surveys.length);
         processSurveys(surveys);
       }
-      
+
     } catch (error) {
       console.error('Error loading published surveys:', error);
-      
+
       // Fallback: Try using supabase client directly
       try {
         console.log('🔄 Trying fallback with supabase client...');
@@ -328,19 +328,19 @@ const PublishedSurveysScreen = () => {
           .eq('status', 'published')
           .eq('user_id', userId)
           .order('created_at', { ascending: false });
-          
+
         if (supabaseError) {
           console.error('Supabase error:', supabaseError);
           throw supabaseError;
         }
-        
+
         console.log('✅ Fallback successful:', surveys?.length || 0);
         processSurveys(surveys || []);
-        
+
       } catch (fallbackError) {
         console.error('Fallback also failed:', fallbackError);
         Alert.alert(
-          "Connection Error", 
+          "Connection Error",
           `Failed to load your surveys.\n\nError: ${error.message}`
         );
         setPublishedSurveys([]);
@@ -380,7 +380,7 @@ const PublishedSurveysScreen = () => {
       formHeading: survey.title || "Untitled Survey",
       formDescription: survey.description || "No description provided"
     }));
-    
+
     console.log('📊 Surveys loaded for current user:', transformedSurveys.length);
     if (transformedSurveys.length > 0) {
       console.log('Sample survey:', {
@@ -390,7 +390,7 @@ const PublishedSurveysScreen = () => {
         quality_validation_enabled: transformedSurveys[0].quality_validation_enabled
       });
     }
-    
+
     setPublishedSurveys(transformedSurveys);
   };
 
@@ -408,7 +408,7 @@ const PublishedSurveysScreen = () => {
       const now = new Date();
       const diffTime = Math.abs(now - date);
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
+
       if (diffDays === 0) {
         return 'Today';
       } else if (diffDays === 1) {
@@ -416,8 +416,8 @@ const PublishedSurveysScreen = () => {
       } else if (diffDays < 7) {
         return `${diffDays} days ago`;
       } else {
-        return date.toLocaleDateString('en-US', { 
-          month: 'short', 
+        return date.toLocaleDateString('en-US', {
+          month: 'short',
           day: 'numeric',
           year: 'numeric'
         });
@@ -428,7 +428,7 @@ const PublishedSurveysScreen = () => {
   };
 
   const getPlanColor = (plan) => {
-    switch(plan) {
+    switch (plan) {
       case 'basic': return '#4CAF50';
       case 'standard': return '#FF9800';
       case 'premium': return '#E91E63';
@@ -438,7 +438,7 @@ const PublishedSurveysScreen = () => {
   };
 
   const getPlanIcon = (plan) => {
-    switch(plan) {
+    switch (plan) {
       case 'basic': return 'chart-line';
       case 'standard': return 'chart-bar';
       case 'premium': return 'chart-box';
@@ -449,11 +449,11 @@ const PublishedSurveysScreen = () => {
 
   const getDisplayPlanName = (planName) => {
     if (!planName) return 'Basic Plan';
-    
+
     if (planName.toLowerCase().includes('plan')) {
       return planName;
     }
-    
+
     return `${planName} Plan`;
   };
 
@@ -472,9 +472,9 @@ const PublishedSurveysScreen = () => {
 
   const handleViewSurvey = (survey) => {
     console.log('Viewing published survey:', survey.title);
-    
+
     // Navigate to ViewPublishedSurveyScreen
-    navigation.navigate('ViewPublishedSurveyScreen', { 
+    navigation.navigate('ViewPublishedSurveyScreen', {
       survey: survey
     });
   };
@@ -485,26 +485,26 @@ const PublishedSurveysScreen = () => {
       `Are you sure you want to delete "${survey.title}"? This action cannot be undone.`,
       [
         { text: "Cancel", style: "cancel" },
-        { 
-          text: "Delete", 
+        {
+          text: "Delete",
           style: "destructive",
           onPress: async () => {
             try {
               // ✅ GET JWT TOKEN
               const { data: { session } } = await supabase.auth.getSession();
               const token = session?.access_token;
-              
+
               if (!token) {
                 Alert.alert("Session Expired", "Please sign in again");
                 return;
               }
-              
+
               // ✅ IMPORTANT: Verify this survey belongs to current user
               if (survey.user_id !== currentUserId) {
                 Alert.alert("Unauthorized", "You cannot delete this survey");
                 return;
               }
-              
+
               const deleteResponse = await fetch(
                 `${SUPABASE_URL}/rest/v1/surveys?id=eq.${survey.id}`,
                 {
@@ -523,9 +523,9 @@ const PublishedSurveysScreen = () => {
 
               const updatedSurveys = publishedSurveys.filter(s => s.id !== survey.id);
               setPublishedSurveys(updatedSurveys);
-              
+
               Alert.alert("Success", "Survey deleted successfully!");
-              
+
             } catch (error) {
               console.error('Error deleting survey:', error);
               Alert.alert("Error", "Failed to delete survey from database.");
@@ -542,28 +542,28 @@ const PublishedSurveysScreen = () => {
       `Are you sure you want to mark "${survey.title}" as finished?\n\n✅ Survey will move to Finished Surveys\n✅ Finished count will update in Dashboard`,
       [
         { text: "Cancel", style: "cancel" },
-        { 
-          text: "Finish Survey", 
+        {
+          text: "Finish Survey",
           style: "default",
           onPress: async () => {
             try {
               console.log('Finishing survey:', survey.id, survey.title);
-              
+
               // ✅ GET JWT TOKEN
               const { data: { session } } = await supabase.auth.getSession();
               const token = session?.access_token;
-              
+
               if (!token) {
                 Alert.alert("Session Expired", "Please sign in again");
                 return;
               }
-              
+
               // ✅ IMPORTANT: Verify this survey belongs to current user
               if (survey.user_id !== currentUserId) {
                 Alert.alert("Unauthorized", "You cannot modify this survey");
                 return;
               }
-              
+
               // ✅ UPDATE survey status to 'finished'
               const updateResponse = await fetch(
                 `${SUPABASE_URL}/rest/v1/surveys?id=eq.${survey.id}`,
@@ -584,7 +584,7 @@ const PublishedSurveysScreen = () => {
               );
 
               console.log('Update response status:', updateResponse.status);
-              
+
               if (!updateResponse.ok) {
                 const errorText = await updateResponse.text();
                 console.error('Error finishing survey:', errorText);
@@ -594,24 +594,24 @@ const PublishedSurveysScreen = () => {
               // ✅ Remove from local state
               const updatedSurveys = publishedSurveys.filter(s => s.id !== survey.id);
               setPublishedSurveys(updatedSurveys);
-              
+
               // ✅ SUCCESS - Show options
               Alert.alert(
-                "Survey Finished Successfully! ✅", 
+                "Survey Finished Successfully! ✅",
                 `"${survey.title}" has been moved to Finished Surveys.`,
                 [
-                  { 
+                  {
                     text: "Go to Dashboard",
                     onPress: () => {
                       navigation.reset({
                         index: 0,
                         routes: [
-                          { 
-                            name: 'CreatorDashboard', 
-                            params: { 
+                          {
+                            name: 'CreatorDashboard',
+                            params: {
                               refresh: true,
                               showMessage: `"${survey.title}" marked as finished!`
-                            } 
+                            }
                           }
                         ],
                       });
@@ -628,11 +628,11 @@ const PublishedSurveysScreen = () => {
                   }
                 ]
               );
-              
+
             } catch (error) {
               console.error('Error finishing survey:', error);
               Alert.alert(
-                "Error Finishing Survey", 
+                "Error Finishing Survey",
                 "Failed to finish survey. Please try again."
               );
             }
@@ -642,36 +642,9 @@ const PublishedSurveysScreen = () => {
     );
   };
 
-  // ✅ UPDATED: View Analytics with Quality Validation Stats
+  // ✅ UPDATED: Navigate to Survey Analytics Screen
   const handleViewAnalytics = (survey) => {
-    const progressPercentage = getProgressPercentage(survey);
-    
-    const qualityInfo = survey.quality_validation_enabled 
-      ? `✅ Quality Validation: ENABLED\n` +
-        `⏱️ Estimated Time: ${survey.estimated_completion_time ? Math.round(survey.estimated_completion_time/60) : '5'} minutes\n` +
-        `🔍 Attention Check: ${survey.attention_check_enabled ? 'ENABLED' : 'DISABLED'}`
-      : `⚠️ Quality Validation: DISABLED`;
-    
-    Alert.alert(
-      `📊 Analytics for: ${survey.title}`,
-      `📝 Description: ${survey.description}\n\n` +
-      `🏷️ Category: ${survey.category}\n` +
-      `🌐 Type: ${survey.isPublicForm ? "Public Form" : "Private Form"}\n` +
-      `📈 Progress: ${survey.responsesCollected}/${survey.totalResponses} responses\n` +
-      `🎯 Completion: ${progressPercentage.toFixed(1)}%\n` +
-      `💰 Price per Response: Rs ${survey.price}\n\n` +
-      `🔒 QUALITY SETTINGS:\n` +
-      qualityInfo + `\n\n` +
-      `📅 Published: ${formatDate(survey.createdAt)}\n` +
-      `🔄 Last Updated: ${formatDate(survey.updatedAt)}`,
-      [
-        { 
-          text: "View Detailed Stats", 
-          onPress: () => loadSurveyStatistics(survey.id) 
-        },
-        { text: "Close" }
-      ]
-    );
+    navigation.navigate('SurveyAnalyticsScreen', { survey });
   };
 
   // ✅ NEW: Quality Validation Badge Component
@@ -697,16 +670,16 @@ const PublishedSurveysScreen = () => {
 
   const EmptyPublishedState = () => (
     <View style={styles.emptyState}>
-      <MaterialCommunityIcons 
-        name="send-check" 
-        size={80} 
-        color="#FFD464" 
+      <MaterialCommunityIcons
+        name="send-check"
+        size={80}
+        color="#FFD464"
       />
       <Text style={styles.emptyStateTitle}>No Published Surveys</Text>
       <Text style={styles.emptyStateSubtitle}>
         You haven't published any surveys yet. Create and publish your first survey!
       </Text>
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.createSurveyButton}
         onPress={() => navigation.navigate('CreateNewSurvey')}
       >
@@ -729,7 +702,7 @@ const PublishedSurveysScreen = () => {
     const isCompleted = progressPercentage >= 100;
 
     return (
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.surveyCardTouchable}
         onPress={() => handleViewSurvey(survey)}
         activeOpacity={0.7}
@@ -745,26 +718,26 @@ const PublishedSurveysScreen = () => {
               <View style={styles.titleSection}>
                 <View style={styles.titleRow}>
                   <View style={[styles.surveyIcon, { backgroundColor: getPlanColor(survey.plan) }]}>
-                    <MaterialCommunityIcons 
-                      name={getPlanIcon(survey.plan)} 
-                      size={20} 
-                      color="#fff" 
+                    <MaterialCommunityIcons
+                      name={getPlanIcon(survey.plan)}
+                      size={20}
+                      color="#fff"
                     />
                   </View>
                   <Text style={styles.surveyTitle} numberOfLines={2}>
                     {survey.title}
                   </Text>
                 </View>
-                
+
                 <View style={styles.statusRow}>
                   <View style={[
                     styles.statusBadge,
                     isCompleted ? styles.completedBadge : styles.liveBadge
                   ]}>
-                    <MaterialCommunityIcons 
-                      name={isCompleted ? "check-circle" : "check-circle"} 
-                      size={14} 
-                      color={isCompleted ? "#fff" : "#4CAF50"} 
+                    <MaterialCommunityIcons
+                      name={isCompleted ? "check-circle" : "check-circle"}
+                      size={14}
+                      color={isCompleted ? "#fff" : "#4CAF50"}
                     />
                     <Text style={[
                       styles.statusText,
@@ -773,13 +746,13 @@ const PublishedSurveysScreen = () => {
                       {isCompleted ? 'COMPLETED' : 'LIVE'}
                     </Text>
                   </View>
-                  
+
                   {/* ✅ NEW: Quality Validation Badge */}
                   <QualityValidationBadge survey={survey} />
                 </View>
               </View>
-              
-              <TouchableOpacity 
+
+              <TouchableOpacity
                 style={styles.menuButton}
                 onPress={(e) => {
                   e.stopPropagation();
@@ -801,19 +774,19 @@ const PublishedSurveysScreen = () => {
                   {getDisplayPlanName(survey.planName)}
                 </Text>
               </View>
-              
+
               <View style={styles.statItem}>
                 <MaterialIcons name="category" size={16} color="#666" />
                 <Text style={styles.statText}>
                   {survey.category}
                 </Text>
               </View>
-              
+
               <View style={styles.statItem}>
-                <MaterialCommunityIcons 
-                  name={survey.isPublicForm ? "earth" : "lock"} 
-                  size={16} 
-                  color="#666" 
+                <MaterialCommunityIcons
+                  name={survey.isPublicForm ? "earth" : "lock"}
+                  size={16}
+                  color="#666"
                 />
                 <Text style={styles.statText}>
                   {survey.isPublicForm ? "Public" : "Private"}
@@ -833,19 +806,19 @@ const PublishedSurveysScreen = () => {
                   {progressPercentage.toFixed(1)}%
                 </Text>
               </View>
-              
+
               <View style={styles.progressBar}>
-                <View 
+                <View
                   style={[
                     styles.progressFill,
-                    { 
+                    {
                       width: `${Math.min(progressPercentage, 100)}%`,
                       backgroundColor: progressColor
                     }
                   ]}
                 />
               </View>
-              
+
               <View style={styles.progressStats}>
                 <Text style={styles.progressCount}>
                   {survey.responsesCollected} collected
@@ -860,9 +833,9 @@ const PublishedSurveysScreen = () => {
               <Text style={styles.dateText}>
                 Published {formatDate(survey.createdAt)}
               </Text>
-              
+
               <View style={styles.actionButtons}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.analyticsButton}
                   onPress={(e) => {
                     e.stopPropagation();
@@ -877,7 +850,7 @@ const PublishedSurveysScreen = () => {
 
             {selectedSurvey?.id === survey.id && (
               <View style={styles.dropdownMenu}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.menuItem}
                   onPress={() => {
                     loadSurveyStatistics(survey.id);
@@ -889,9 +862,9 @@ const PublishedSurveysScreen = () => {
                     Quality Validation Stats
                   </Text>
                 </TouchableOpacity>
-                
+
                 {!isCompleted && (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={styles.menuItem}
                     onPress={() => {
                       handleFinishSurvey(survey);
@@ -902,8 +875,8 @@ const PublishedSurveysScreen = () => {
                     <Text style={[styles.menuItemText, { color: '#4CAF50' }]}>Finish Survey</Text>
                   </TouchableOpacity>
                 )}
-                
-                <TouchableOpacity 
+
+                <TouchableOpacity
                   style={[styles.menuItem, styles.deleteMenuItem]}
                   onPress={() => {
                     handleDeleteSurvey(survey);
@@ -926,10 +899,10 @@ const PublishedSurveysScreen = () => {
     if (!selectedSurveyStats) return null;
 
     const isOverallStats = !selectedSurveyStats.surveyTitle;
-    const title = isOverallStats 
-      ? "Overall Quality Validation Statistics" 
+    const title = isOverallStats
+      ? "Overall Quality Validation Statistics"
       : `Quality Stats: ${selectedSurveyStats.surveyTitle}`;
-    
+
     return (
       <Modal
         animationType="slide"
@@ -945,7 +918,7 @@ const PublishedSurveysScreen = () => {
                 <MaterialIcons name="close" size={24} color="#333" />
               </TouchableOpacity>
             </View>
-            
+
             <ScrollView style={styles.modalScrollView} showsVerticalScrollIndicator={false}>
               {loadingStats ? (
                 <View style={styles.loadingStats}>
@@ -979,7 +952,7 @@ const PublishedSurveysScreen = () => {
                       <Text style={styles.summaryStatLabel}>Success Rate</Text>
                     </View>
                   </View>
-                  
+
                   {/* Financial Stats */}
                   <View style={styles.statsCard}>
                     <Text style={styles.statsCardTitle}>💰 Financial Summary</Text>
@@ -994,7 +967,7 @@ const PublishedSurveysScreen = () => {
                       </View>
                     )}
                   </View>
-                  
+
                   {/* Rejection Reasons */}
                   <View style={styles.statsCard}>
                     <Text style={styles.statsCardTitle}>❌ Rejection Analysis</Text>
@@ -1016,7 +989,7 @@ const PublishedSurveysScreen = () => {
                       </View>
                     </View>
                   </View>
-                  
+
                   {/* Time Statistics */}
                   <View style={styles.statsCard}>
                     <Text style={styles.statsCardTitle}>⏱️ Time Statistics</Text>
@@ -1037,24 +1010,24 @@ const PublishedSurveysScreen = () => {
                       </View>
                     )}
                   </View>
-                  
+
                   {/* Attention Check Details */}
-                  {selectedSurveyStats.attentionCheckMismatches && 
-                   selectedSurveyStats.attentionCheckMismatches.length > 0 && (
-                    <View style={styles.statsCard}>
-                      <Text style={styles.statsCardTitle}>🔍 Attention Check Failures</Text>
-                      {selectedSurveyStats.attentionCheckMismatches.map((item, index) => (
-                        <View key={index} style={styles.mismatchItem}>
-                          <Text style={styles.mismatchText}>
-                            User: {item.userId?.substring(0, 8)}... | 
-                            Mismatches: {item.mismatches} | 
-                            Time: {Math.round(item.timeTaken/60)}min
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                  
+                  {selectedSurveyStats.attentionCheckMismatches &&
+                    selectedSurveyStats.attentionCheckMismatches.length > 0 && (
+                      <View style={styles.statsCard}>
+                        <Text style={styles.statsCardTitle}>🔍 Attention Check Failures</Text>
+                        {selectedSurveyStats.attentionCheckMismatches.map((item, index) => (
+                          <View key={index} style={styles.mismatchItem}>
+                            <Text style={styles.mismatchText}>
+                              User: {item.userId?.substring(0, 8)}... |
+                              Mismatches: {item.mismatches} |
+                              Time: {Math.round(item.timeTaken / 60)}min
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+
                   {/* Overall Survey Stats */}
                   {isOverallStats && (
                     <View style={styles.statsCard}>
@@ -1073,9 +1046,9 @@ const PublishedSurveysScreen = () => {
                       </View>
                     </View>
                   )}
-                  
+
                   <View style={styles.modalFooter}>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.closeModalButton}
                       onPress={() => setShowStatsModal(false)}
                     >
@@ -1100,29 +1073,29 @@ const PublishedSurveysScreen = () => {
         style={styles.header}
       >
         <View style={styles.headerContent}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.backButton}
             onPress={() => navigation.goBack()}
           >
             <MaterialIcons name="arrow-back" size={28} color="#fff" />
           </TouchableOpacity>
-          
+
           <View style={styles.headerText}>
             <Text style={styles.headerTitle}>Published Surveys</Text>
             <Text style={styles.headerSubtitle}>
               {publishedSurveys.length} survey{publishedSurveys.length !== 1 ? 's' : ''} published
             </Text>
           </View>
-          
+
           <View style={styles.headerButtons}>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.statsHeaderButton}
               onPress={handleViewDetailedStats}
             >
               <MaterialIcons name="bar-chart" size={22} color="#fff" />
             </TouchableOpacity>
-            
-            <TouchableOpacity 
+
+            <TouchableOpacity
               style={styles.refreshHeaderButton}
               onPress={onRefresh}
             >
@@ -1155,7 +1128,7 @@ const PublishedSurveysScreen = () => {
                 <Text style={styles.statNumber}>{publishedSurveys.length}</Text>
                 <Text style={styles.statLabel}>Active Surveys</Text>
               </View>
-              
+
               <View style={styles.statCard}>
                 <MaterialCommunityIcons name="check-circle" size={30} color="#4CAF50" />
                 <Text style={styles.statNumber}>
@@ -1163,7 +1136,7 @@ const PublishedSurveysScreen = () => {
                 </Text>
                 <Text style={styles.statLabel}>Total Responses</Text>
               </View>
-              
+
               <View style={styles.statCard}>
                 <MaterialCommunityIcons name="shield-check" size={30} color="#2196F3" />
                 <Text style={styles.statNumber}>
@@ -1176,15 +1149,15 @@ const PublishedSurveysScreen = () => {
             <View style={styles.surveysList}>
               <Text style={styles.sectionTitle}>Your Published Surveys</Text>
               {publishedSurveys.map((survey, index) => (
-                <PublishedSurveyCard 
-                  key={survey.id} 
-                  survey={survey} 
+                <PublishedSurveyCard
+                  key={survey.id}
+                  survey={survey}
                   index={index}
                 />
               ))}
             </View>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.createNewSurveyButton}
               onPress={() => navigation.navigate('CreateNewSurvey')}
             >
@@ -1201,7 +1174,7 @@ const PublishedSurveysScreen = () => {
           </>
         )}
       </ScrollView>
-      
+
       {/* ✅ NEW: Statistics Modal */}
       <StatisticsModal />
     </View>

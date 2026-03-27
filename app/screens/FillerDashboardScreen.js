@@ -231,13 +231,19 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
       console.log(`🔍 Age: User age = ${userAge}`);
 
       const matched = surveyFilters.ages.some((ageRange) => {
-        if (typeof ageRange === "string" && ageRange.includes("-")) {
-          const [minAge, maxAge] = ageRange.split("-").map(Number);
-          const isMatch = userAge >= minAge && userAge <= maxAge;
-          console.log(
-            `   Range ${ageRange}: ${minAge}-${maxAge}, User=${userAge}, Match=${isMatch}`
-          );
-          return isMatch;
+        if (typeof ageRange === "string") {
+          if (ageRange.includes("-")) {
+            const [minAge, maxAge] = ageRange.split("-").map(Number);
+            const isMatch = userAge >= minAge && userAge <= maxAge;
+            console.log(
+              `   Range ${ageRange}: ${minAge}-${maxAge}, User=${userAge}, Match=${isMatch}`
+            );
+            return isMatch;
+          } else if (ageRange === "65+") {
+            const isMatch = userAge >= 65;
+            console.log(`   Range 65+: User=${userAge}, Match=${isMatch}`);
+            return isMatch;
+          }
         }
         return false;
       });
@@ -279,7 +285,7 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
 
       const userCity = userProfile.city?.toString().toLowerCase().trim();
       const matched = surveyFilters.locations.some(
-        (l) => l.toString().toLowerCase().trim() === userCity,
+        (l) => userCity.includes(l.toString().toLowerCase().trim()),
       );
       console.log(
         `🔍 Location: User=${userCity}, Filters=${JSON.stringify(surveyFilters.locations)}, Matched=${matched}`
@@ -344,6 +350,11 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
       console.log(`💰 User salary: ${userSalary}`);
 
       const matched = surveyFilters.salaries.some((range) => {
+        if (typeof range === "string" && range === "500K+") {
+          const isMatch = userSalary >= 500000;
+          console.log(`   Range 500K+: User=${userSalary}, Match=${isMatch}`);
+          return isMatch;
+        }
         const match = range.match(/(\d+)[kK]?\s*-\s*(\d+)[kK]?/);
         if (match) {
           const minSalary = Number(match[1]) * 1000;
@@ -369,9 +380,9 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
       console.log("🎯 Checking interests filter...");
       console.log("🎯 User interests from profile:", JSON.stringify(userProfile.interests));
       console.log("🎯 Filter interests:", JSON.stringify(surveyFilters.interests));
-      
+
       const userInterests = userProfile.interests || {};
-      
+
       const categoryToDbKey = {
         "Arts & Culture": "art",
         "Arts": "art",
@@ -389,7 +400,7 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
         "Music": "music",
         "Technology": "technology"
       };
-      
+
       const dbKeyToDisplay = {
         "art": "Arts & Culture",
         "sports": "Sports",
@@ -402,45 +413,48 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
         "music": "Music",
         "technology": "Technology"
       };
-      
+
       const userInterestStrings = [];
-      
+
       Object.entries(userInterests).forEach(([dbCategory, subCategories]) => {
         if (Array.isArray(subCategories)) {
           subCategories.forEach(sub => {
-            const displayCategory = dbKeyToDisplay[dbCategory] || 
+            const displayCategory = dbKeyToDisplay[dbCategory] ||
               dbCategory.charAt(0).toUpperCase() + dbCategory.slice(1);
-            
+
             userInterestStrings.push(`${displayCategory} - ${sub}`);
             console.log(`🎯 User interest: "${displayCategory} - ${sub}"`);
           });
         }
       });
-      
+
       console.log("🎯 User interest strings:", userInterestStrings);
-      
+
       let matched = false;
       for (const filterInterest of surveyFilters.interests) {
         console.log(`🎯 Checking filter: "${filterInterest}"`);
-        
+
+        // 1. Direct string match
         if (userInterestStrings.includes(filterInterest)) {
           console.log(`🎯 ✅ MATCH found (direct): "${filterInterest}"`);
           matched = true;
           break;
         }
-        
+
+        // 2. Mapped Match (Subcategory)
         const filterParts = filterInterest.split(' - ');
         if (filterParts.length === 2) {
           const [filterCategory, filterSub] = filterParts;
           const dbCategory = categoryToDbKey[filterCategory];
-          
+
           if (dbCategory && userInterests[dbCategory]?.includes(filterSub)) {
             console.log(`🎯 ✅ MATCH found (mapped): ${dbCategory} - ${filterSub}`);
             matched = true;
             break;
           }
         }
-        
+
+        // 3. Case Insensitive String Match
         const filterLower = filterInterest.toLowerCase();
         for (const userInterest of userInterestStrings) {
           if (userInterest.toLowerCase() === filterLower) {
@@ -450,8 +464,26 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
           }
         }
         if (matched) break;
+
+        // 4. Main Category Match (e.g. filter is "Sports", matching any user sports subcategory)
+        const dbCategory = categoryToDbKey[filterInterest] || filterLower;
+        if (userInterests[dbCategory] && Array.isArray(userInterests[dbCategory]) && userInterests[dbCategory].length > 0) {
+          console.log(`🎯 ✅ MATCH found (main category): User has interests in ${dbCategory}`);
+          matched = true;
+          break;
+        }
+
+        // 5. Partial String Match (e.g. filter is "Sports", matching user string "Sports - Cricket")
+        for (const userInterest of userInterestStrings) {
+          if (userInterest.toLowerCase().startsWith(filterLower + " - ")) {
+            console.log(`🎯 ✅ MATCH found (partial): "${userInterest}" starts with "${filterInterest}"`);
+            matched = true;
+            break;
+          }
+        }
+        if (matched) break;
       }
-      
+
       console.log(`🎯 Interests matched: ${matched}`);
       if (!matched) {
         console.log("❌ No matching interests found");
@@ -461,7 +493,7 @@ const checkDemographicFilters = (userProfile, surveyFilters) => {
 
     console.log("✅ All filters passed!");
     return true;
-    
+
   } catch (error) {
     console.error("Error checking demographic filters:", error);
     return true;
@@ -735,21 +767,21 @@ const calculatePerFillerPayment = (survey) => {
     // Use snake_case column names as they come from database
     const totalPrice = Number(survey?.price) || 0;
     const totalResponsesNeeded = Number(survey?.total_responses) || 100;
-    
+
     console.log(`💰 Calculating payment for survey:`, {
       title: survey?.title,
       price: totalPrice,
       total_responses: totalResponsesNeeded
     });
-    
+
     if (totalResponsesNeeded === 0) return 0;
-    
+
     const paymentPerResponse = totalPrice / totalResponsesNeeded;
     const roundedPayment = Math.round(paymentPerResponse * 100) / 100;
-    
+
     console.log(`💰 Per filler payment: ${roundedPayment}`);
     return roundedPayment;
-    
+
   } catch (error) {
     console.error("Error calculating per filler payment:", error);
     return 0;
@@ -1176,7 +1208,7 @@ const FillerDashboardScreen = ({ navigation, route }) => {
           education: profile.education,
           profession: profile.profession,
           marital_status: profile.marital_status,
-          city: profile.city,
+          city: profile.location_coords || profile.city,
           monthly_income: profile.monthly_income,
           interests: profile.hobbies_data || {},
         };
@@ -1605,7 +1637,7 @@ const FillerDashboardScreen = ({ navigation, route }) => {
     }
 
     setLoadingSurveyIds(prev => ({ ...prev, [survey.id]: true }));
-    
+
     try {
       navigation.navigate("ViewPublishedSurveyScreen", {
         surveyId: survey.id,
@@ -1871,7 +1903,7 @@ const FillerDashboardScreen = ({ navigation, route }) => {
           iconName="clipboard-list-outline"
           label="Surveys"
           isCurrent={true}
-          onPress={() => {}}
+          onPress={() => { }}
         />
         <TabItem
           iconName="wallet-outline"
